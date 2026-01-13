@@ -125,7 +125,7 @@ def create_app() -> FastAPI:
 
 
 async def get_all_properties() -> list[dict]:
-    """Fetch all tracked properties with their details."""
+    """Fetch all tracked properties with their details (qualifying and non-qualifying)."""
     if not db:
         return []
 
@@ -156,10 +156,14 @@ async def get_all_properties() -> list[dict]:
             p.amenity_percentage,
             p.amenity_details_json,
             p.first_seen_at,
-            p.last_seen_at
+            p.last_seen_at,
+            p.notified
         FROM properties p
-        WHERE p.notified = TRUE
-        ORDER BY p.first_seen_at DESC
+        -- Show all properties (those with amenity data first, then unchecked ones)
+        ORDER BY
+            CASE WHEN p.amenity_percentage IS NOT NULL THEN 0 ELSE 1 END,
+            p.amenity_percentage DESC,
+            p.first_seen_at DESC
     """
 
     rows = await db.fetch_all(query)
@@ -167,6 +171,16 @@ async def get_all_properties() -> list[dict]:
 
     for row in rows:
         prop = dict(row)
+
+        # Determine if property qualifies (None = not checked yet)
+        amenities_found = prop.get("amenities_found")
+        amenities_required = prop.get("amenities_required")
+        if amenities_found is not None and amenities_required is not None:
+            prop["qualifies"] = amenities_found >= amenities_required
+            prop["checked"] = True
+        else:
+            prop["qualifies"] = None  # Unknown - not checked
+            prop["checked"] = False
 
         # Parse amenity details
         if prop.get("amenity_details_json"):
@@ -291,33 +305,42 @@ def calculate_stats(properties: list[dict]) -> dict:
     if not properties:
         return {
             "total": 0,
+            "checked": 0,
+            "not_checked": 0,
+            "qualified": 0,
+            "not_qualified": 0,
             "active": 0,
             "pending": 0,
             "sold": 0,
             "with_pool": 0,
-            "avg_days_on_market": 0,
             "avg_amenity_percentage": 0,
         }
 
     total = len(properties)
+    checked = sum(1 for p in properties if p.get("checked"))
+    not_checked = sum(1 for p in properties if not p.get("checked"))
+    qualified = sum(1 for p in properties if p.get("qualifies") is True)
+    not_qualified = sum(1 for p in properties if p.get("qualifies") is False)
     active = sum(1 for p in properties if p.get("status") == "active")
     pending = sum(1 for p in properties if p.get("status") == "pending")
     sold = sum(1 for p in properties if p.get("status") == "sold")
     with_pool = sum(1 for p in properties if p.get("has_pool"))
 
-    days_on_market = [p.get("days_on_market", 0) for p in properties]
-    avg_days = sum(days_on_market) / total if total > 0 else 0
-
-    amenity_pcts = [p.get("amenity_percentage", 0) or 0 for p in properties]
-    avg_amenity = sum(amenity_pcts) / total if total > 0 else 0
+    # Only count properties with amenity data
+    checked_props = [p for p in properties if p.get("checked")]
+    amenity_pcts = [p.get("amenity_percentage", 0) or 0 for p in checked_props]
+    avg_amenity = sum(amenity_pcts) / len(checked_props) if checked_props else 0
 
     return {
         "total": total,
+        "checked": checked,
+        "not_checked": not_checked,
+        "qualified": qualified,
+        "not_qualified": not_qualified,
         "active": active,
         "pending": pending,
         "sold": sold,
         "with_pool": with_pool,
-        "avg_days_on_market": round(avg_days, 1),
         "avg_amenity_percentage": round(avg_amenity, 1),
     }
 

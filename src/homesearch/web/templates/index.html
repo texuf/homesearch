@@ -10,24 +10,24 @@
         <div class="stat-label">Total Properties</div>
     </div>
     <div class="stat-card">
-        <div class="stat-value">{{ stats.active }}</div>
-        <div class="stat-label">Active</div>
+        <div class="stat-value">{{ stats.checked }}</div>
+        <div class="stat-label">Checked</div>
     </div>
     <div class="stat-card warning">
-        <div class="stat-value">{{ stats.pending }}</div>
-        <div class="stat-label">Pending</div>
+        <div class="stat-value">{{ stats.not_checked }}</div>
+        <div class="stat-label">Not Checked</div>
     </div>
     <div class="stat-card success">
-        <div class="stat-value">{{ stats.sold }}</div>
-        <div class="stat-label">Sold</div>
+        <div class="stat-value">{{ stats.qualified }}</div>
+        <div class="stat-label">Qualified</div>
+    </div>
+    <div class="stat-card danger">
+        <div class="stat-value">{{ stats.not_qualified }}</div>
+        <div class="stat-label">Not Qualified</div>
     </div>
     <div class="stat-card info">
         <div class="stat-value">{{ stats.with_pool }}</div>
         <div class="stat-label">With Pool</div>
-    </div>
-    <div class="stat-card">
-        <div class="stat-value">{{ stats.avg_days_on_market }}</div>
-        <div class="stat-label">Avg Days on Market</div>
     </div>
     <div class="stat-card">
         <div class="stat-value">{{ stats.avg_amenity_percentage|round|int }}%</div>
@@ -37,6 +37,15 @@
 
 <!-- Filters -->
 <div class="filters">
+    <div class="filter-group">
+        <label for="qualify-filter">Status:</label>
+        <select id="qualify-filter" onchange="filterProperties()">
+            <option value="all">All</option>
+            <option value="yes">Qualified</option>
+            <option value="no">Not Qualified</option>
+            <option value="unchecked">Not Checked</option>
+        </select>
+    </div>
     <div class="filter-group">
         <label for="status-filter">Status:</label>
         <select id="status-filter" onchange="filterProperties()">
@@ -57,11 +66,11 @@
     <div class="filter-group">
         <label for="sort-filter">Sort by:</label>
         <select id="sort-filter" onchange="sortProperties()">
+            <option value="amenity-desc">Amenity Score: High to Low</option>
             <option value="date-desc">Newest First</option>
             <option value="date-asc">Oldest First</option>
             <option value="price-desc">Price: High to Low</option>
             <option value="price-asc">Price: Low to High</option>
-            <option value="amenity-desc">Amenity Score: High to Low</option>
             <option value="dom-desc">Days on Market: Most</option>
         </select>
     </div>
@@ -71,9 +80,10 @@
 {% if properties %}
 <div class="property-grid" id="property-grid">
     {% for prop in properties %}
-    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %}"
+    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies == false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %}"
          data-status="{{ prop.status or 'active' }}"
          data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
+         data-qualifies="{{ 'yes' if prop.qualifies == true else ('no' if prop.qualifies == false else 'unchecked') }}"
          data-date="{{ prop.first_seen_at }}"
          data-price="{{ prop.price or 0 }}"
          data-amenity="{{ prop.amenity_percentage or 0 }}"
@@ -88,6 +98,13 @@
         <div class="property-content">
             <!-- Badges -->
             <div class="property-badges">
+                {% if prop.qualifies == true %}
+                <span class="badge badge-qualified">QUALIFIED</span>
+                {% elif prop.qualifies == false %}
+                <span class="badge badge-not-qualified">NOT QUALIFIED</span>
+                {% else %}
+                <span class="badge badge-unchecked">NOT CHECKED</span>
+                {% endif %}
                 {% if prop.status == 'sold' %}
                 <span class="badge badge-sold">SOLD</span>
                 {% elif prop.status == 'pending' %}
@@ -186,18 +203,25 @@
 {% block extra_js %}
 <script>
 function filterProperties() {
+    const qualifyFilter = document.getElementById('qualify-filter').value;
     const statusFilter = document.getElementById('status-filter').value;
     const poolFilter = document.getElementById('pool-filter').value;
     const cards = document.querySelectorAll('.property-card');
 
     cards.forEach(card => {
+        const qualifies = card.dataset.qualifies;
         const status = card.dataset.status;
         const pool = card.dataset.pool;
+
+        let qualifyMatch = qualifyFilter === 'all';
+        if (qualifyFilter === 'yes') qualifyMatch = qualifies === 'yes';
+        if (qualifyFilter === 'no') qualifyMatch = qualifies === 'no';
+        if (qualifyFilter === 'unchecked') qualifyMatch = qualifies === 'unchecked';
 
         const statusMatch = statusFilter === 'all' || status === statusFilter;
         const poolMatch = poolFilter === 'all' || pool === poolFilter;
 
-        card.style.display = (statusMatch && poolMatch) ? 'block' : 'none';
+        card.style.display = (qualifyMatch && statusMatch && poolMatch) ? 'block' : 'none';
     });
 }
 
