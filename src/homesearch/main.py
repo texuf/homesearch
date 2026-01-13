@@ -106,7 +106,8 @@ class HomeSearchApp:
 
         # Initialize services
         self.amenity_service = AmenityService(
-            self.osm, self.yelp, self.google, self.db, self.schooldigger
+            self.osm, self.yelp, self.google, self.db, self.schooldigger,
+            cache_ttl_days=self.settings.amenity_cache_days,
         )
         self.filter_service = FilterService(self.amenity_service, self.settings)
         self.property_service = PropertyService(self.redfin, self.db, self.settings)
@@ -243,7 +244,7 @@ class HomeSearchApp:
         elapsed = datetime.now() - start_time
         logger.info(f"Daily job completed in {elapsed}")
 
-    async def run_test(self, metro_name: str = "San Francisco") -> None:
+    async def run_test(self, metro_name: str = "San Francisco", save_results: bool = True) -> None:
         """Run a test search on a single metro for development."""
         logger.info(f"Running test search on {metro_name}...")
 
@@ -251,28 +252,61 @@ class HomeSearchApp:
         logger.info(f"Found {len(properties)} properties in {metro_name}")
 
         qualified = []
+        checked_count = 0
+        skipped_count = 0
+
         for prop in properties[:10]:  # Test first 10
             if not self.filter_service.passes_basic_filters(prop):
                 continue
 
+            # Skip properties that have already been fully checked
+            if await self.db.is_property_checked(prop.listing_id):
+                logger.info(f"Skipping {prop.address} - already checked")
+                skipped_count += 1
+                continue
+
             logger.info(f"Checking amenities for {prop.address}...")
             qualification = await self.filter_service.qualify_property(prop)
+            checked_count += 1
 
             status = "QUALIFIES" if qualification.qualifies else "DOES NOT QUALIFY"
             logger.info(
-                f"  {status}: {qualification.amenities_found}/{qualification.amenities_required} "
+                f"  {status}: {prop.address}, {prop.city} - ${prop.price:,} - "
+                f"{qualification.amenities_found}/{qualification.amenities_required} "
                 f"({qualification.percentage:.0f}%) pool={prop.has_pool}"
             )
+            if not qualification.qualifies and qualification.disqualification_reason:
+                logger.info(f"    Reason: {qualification.disqualification_reason}")
+
+            if save_results:
+                # Save ALL checked properties (qualifying and non-qualifying)
+                await self.db.save_checked_property(prop, qualification)
 
             if qualification.qualifies:
                 qualified.append(qualification)
 
+        logger.info(f"\nChecked {checked_count} properties, skipped {skipped_count} already-checked")
+
         if qualified:
-            logger.info(f"\nFound {len(qualified)} qualifying properties!")
-            logger.info("Would you like to send a test email? (check logs)")
+            logger.info(f"Found {len(qualified)} qualifying properties!")
+
+            if save_results:
+                # Record notifications for qualifying properties
+                for q in qualified:
+                    prop_id = await self.db.save_checked_property(q.property, q)
+                    await self.db.record_notification(
+                        prop_id,
+                        q.amenities_found,
+                        q.amenities_required,
+                        q.percentage,
+                        "test-mode",
+                    )
+                logger.info(f"Recorded notifications for {len(qualified)} qualifying properties")
 
             # Optionally send test email
             # await self.gmail.send_property_alerts(qualified)
+        else:
+            logger.info("No qualifying properties found")
 
 
 def main():

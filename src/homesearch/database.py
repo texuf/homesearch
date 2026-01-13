@@ -44,7 +44,10 @@ CREATE TABLE IF NOT EXISTS properties (
     amenities_found INTEGER,
     amenities_required INTEGER,
     amenity_percentage REAL,
-    amenity_details_json TEXT
+    amenity_details_json TEXT,
+    -- Track whether property has been fully checked (to avoid re-checking)
+    amenity_checked BOOLEAN DEFAULT FALSE,
+    amenity_check_date TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_properties_listing_id ON properties(listing_id);
@@ -128,7 +131,32 @@ class Database:
         self._connection.row_factory = aiosqlite.Row
         await self._connection.executescript(SCHEMA)
         await self._connection.commit()
+
+        # Run migrations for existing databases
+        await self._run_migrations()
+
         logger.info(f"Connected to database: {self.db_path}")
+
+    async def _run_migrations(self) -> None:
+        """Run schema migrations for existing databases."""
+        # Add amenity_checked and amenity_check_date columns if they don't exist
+        try:
+            await self._connection.execute(
+                "ALTER TABLE properties ADD COLUMN amenity_checked BOOLEAN DEFAULT FALSE"
+            )
+            await self._connection.commit()
+            logger.info("Added amenity_checked column to properties table")
+        except Exception:
+            pass  # Column already exists
+
+        try:
+            await self._connection.execute(
+                "ALTER TABLE properties ADD COLUMN amenity_check_date TIMESTAMP"
+            )
+            await self._connection.commit()
+            logger.info("Added amenity_check_date column to properties table")
+        except Exception:
+            pass  # Column already exists
 
     async def close(self) -> None:
         """Close the database connection."""
@@ -305,11 +333,11 @@ class Database:
         amenity_type: AmenityType,
         radius_miles: float,
         amenities: list[Amenity],
-        ttl_hours: int = 24,
+        ttl_days: int = 365,
     ) -> None:
-        """Cache amenities for a location and type."""
+        """Cache amenities for a location and type (default 1 year)."""
         cache_key = f"{lat:.4f}:{lon:.4f}:{amenity_type.value}:{radius_miles}"
-        expires_at = (datetime.now() + timedelta(hours=ttl_hours)).isoformat()
+        expires_at = (datetime.now() + timedelta(days=ttl_days)).isoformat()
         results_json = json.dumps(
             [
                 {
@@ -664,3 +692,95 @@ class Database:
             (property_id,),
         )
         await self.conn.commit()
+
+    async def is_property_checked(self, listing_id: str) -> bool:
+        """Check if a property has already been fully checked for amenities."""
+        async with self.conn.execute(
+            "SELECT amenity_checked FROM properties WHERE listing_id = ?",
+            (listing_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+            return row is not None and bool(row["amenity_checked"])
+
+    async def save_checked_property(
+        self,
+        prop: Property,
+        qualification: PropertyQualification,
+    ) -> int:
+        """
+        Save a property that has been fully checked for amenities.
+
+        This saves both qualifying and non-qualifying properties so we don't
+        re-check them in future runs.
+        """
+        # Build amenity details dict from qualification results
+        amenity_details = {}
+        for amenity_type, result in qualification.amenity_results.items():
+            amenity_details[amenity_type.value] = {
+                "found": result.found,
+                "distance": result.distance_miles,
+                "name": result.nearest.name if result.nearest else None,
+                "rating": result.nearest.rating if result.nearest else None,
+                "rating_source": result.nearest.rating_source if result.nearest else None,
+            }
+
+        amenity_json = json.dumps(amenity_details)
+        now = datetime.now().isoformat()
+
+        await self.conn.execute(
+            """
+            INSERT INTO properties (
+                listing_id, address, city, state, zip_code, latitude, longitude,
+                price, bedrooms, bathrooms, sqft, has_pool, listing_url, photo_url,
+                first_seen_at, last_seen_at, original_list_price, current_list_price,
+                status, amenities_found, amenities_required, amenity_percentage,
+                amenity_details_json, notified, amenity_checked, amenity_check_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(listing_id) DO UPDATE SET
+                price = excluded.price,
+                current_list_price = excluded.price,
+                last_seen_at = excluded.last_seen_at,
+                amenities_found = excluded.amenities_found,
+                amenities_required = excluded.amenities_required,
+                amenity_percentage = excluded.amenity_percentage,
+                amenity_details_json = excluded.amenity_details_json,
+                notified = CASE WHEN excluded.notified = 1 THEN 1 ELSE notified END,
+                amenity_checked = excluded.amenity_checked,
+                amenity_check_date = excluded.amenity_check_date
+            """,
+            (
+                prop.listing_id,
+                prop.address,
+                prop.city,
+                prop.state,
+                prop.zip_code,
+                prop.latitude,
+                prop.longitude,
+                prop.price,
+                prop.bedrooms,
+                prop.bathrooms,
+                prop.sqft,
+                prop.has_pool,
+                prop.listing_url,
+                prop.photo_url,
+                prop.first_seen_at.isoformat(),
+                now,
+                prop.price,  # original_list_price
+                prop.price,  # current_list_price
+                "active",
+                qualification.amenities_found,
+                qualification.amenities_required,
+                qualification.percentage,
+                amenity_json,
+                qualification.qualifies,  # notified only if qualifies
+                True,  # amenity_checked
+                now,  # amenity_check_date
+            ),
+        )
+        await self.conn.commit()
+
+        async with self.conn.execute(
+            "SELECT id FROM properties WHERE listing_id = ?", (prop.listing_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            return row["id"]

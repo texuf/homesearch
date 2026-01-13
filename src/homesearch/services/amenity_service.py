@@ -27,7 +27,7 @@ class AmenityService:
     3. Search Yelp (free, 5000/day)
     4. If all empty, search Google Places (paid backup)
 
-    Results are cached for 24 hours.
+    Results are cached for 1 year (businesses/schools don't change often).
     """
 
     def __init__(
@@ -37,12 +37,14 @@ class AmenityService:
         google_client: Optional[GooglePlacesClient],
         database: Database,
         schooldigger_client: Optional["SchoolDiggerClient"] = None,
+        cache_ttl_days: int = 365,
     ):
         self.osm = osm_client
         self.yelp = yelp_client
         self.google = google_client
         self.db = database
         self.schooldigger = schooldigger_client
+        self.cache_ttl_days = cache_ttl_days
 
     async def find_amenity(
         self,
@@ -72,8 +74,10 @@ class AmenityService:
         # Search using tiered approach
         amenities = await self._tiered_search(lat, lon, amenity_type, radius_miles)
 
-        # Cache results
-        await self.db.cache_amenities(lat, lon, amenity_type, radius_miles, amenities)
+        # Cache results for 1 year (configurable)
+        await self.db.cache_amenities(
+            lat, lon, amenity_type, radius_miles, amenities, ttl_days=self.cache_ttl_days
+        )
 
         return self._find_nearest(lat, lon, amenity_type, amenities, radius_miles)
 

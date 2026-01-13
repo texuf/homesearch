@@ -20,8 +20,8 @@ class FilterService:
     Rules:
     - Property must be under max price
     - Property must have at least min bedrooms
-    - Property must have all 9 amenities within radius
-    - EXCEPTION: Properties with a pool only need 50% (5/9) amenities
+    - Properties with a pool need 50% (5/9) amenities
+    - Properties without a pool need 85% (8/9) amenities
     """
 
     def __init__(self, amenity_service: AmenityService, settings: Settings):
@@ -58,8 +58,8 @@ class FilterService:
             # Pool properties need 50% (5 of 9)
             amenities_required = int(TOTAL_AMENITIES * self.settings.pool_amenity_threshold)
         else:
-            # Non-pool properties need all 9
-            amenities_required = TOTAL_AMENITIES
+            # Non-pool properties need 85% (8 of 9)
+            amenities_required = int(TOTAL_AMENITIES * self.settings.no_pool_amenity_threshold)
 
         # Calculate percentage (always out of total 9)
         percentage = (amenities_found / TOTAL_AMENITIES) * 100

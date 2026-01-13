@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     pool_amenity_threshold: float = Field(
         default=0.5, description="Fraction of amenities required if pool present (50%)"
     )
+    no_pool_amenity_threshold: float = Field(
+        default=0.89, description="Fraction of amenities required if no pool (89% = 8/9)"
+    )
+    amenity_cache_days: int = Field(
+        default=365, description="Days to cache amenity search results (1 year)"
+    )
 
     # Rate Limiting
     redfin_requests_per_second: float = Field(

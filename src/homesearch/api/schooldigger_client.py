@@ -47,7 +47,7 @@ class SchoolDiggerClient(BaseAPIClient):
         lat: float,
         lon: float,
         radius_miles: float = 2.0,
-        school_level: str = "Elementary",  # Elementary, Middle, High
+        school_level: str = "E",  # E=Elementary, M=Middle, H=High
         max_results: int = 10,
     ) -> list[dict]:
         """
@@ -57,13 +57,14 @@ class SchoolDiggerClient(BaseAPIClient):
             lat: Center latitude
             lon: Center longitude
             radius_miles: Search radius in miles
-            school_level: School level filter (Elementary, Middle, High)
+            school_level: School level code (E=Elementary, M=Middle, H=High)
             max_results: Maximum results to return
 
         Returns:
             List of school data dicts
         """
         params = self._get_params(
+            q="",  # Required empty query for nearby search
             lat=lat,
             lng=lon,
             distanceMiles=radius_miles,
@@ -117,9 +118,9 @@ class SchoolDiggerClient(BaseAPIClient):
             List of Amenity objects with ratings
         """
         if amenity_type == AmenityType.GRADE_SCHOOL:
-            level = "Elementary"
+            level = "E"  # Elementary
         elif amenity_type == AmenityType.HIGH_SCHOOL:
-            level = "High"
+            level = "H"  # High
         else:
             logger.warning(f"SchoolDigger only supports schools, not {amenity_type}")
             return []
