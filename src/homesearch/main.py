@@ -301,9 +301,36 @@ def main():
         action="store_true",
         help="Only check tracked properties for sales (skip new property search)",
     )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Start the web server to view tracked properties",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port for the web server (default: 8000)",
+    )
     args = parser.parse_args()
 
     async def async_main():
+        # Handle web server separately (doesn't need full app setup)
+        if args.web:
+            import uvicorn
+            from homesearch.web.app import app as web_app
+
+            logger.info(f"Starting web server on http://localhost:{args.port}")
+            config = uvicorn.Config(
+                web_app,
+                host="0.0.0.0",
+                port=args.port,
+                log_level="info",
+            )
+            server = uvicorn.Server(config)
+            await server.serve()
+            return
+
         app = HomeSearchApp()
         try:
             await app.setup()

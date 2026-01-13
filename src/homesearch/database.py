@@ -8,7 +8,7 @@ from typing import Optional
 
 import aiosqlite
 
-from homesearch.models import Amenity, AmenityType, Property
+from homesearch.models import Amenity, AmenityType, Property, PropertyQualification
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS properties (
     sale_price INTEGER,
     sale_date TIMESTAMP,
     sale_notified BOOLEAN DEFAULT FALSE,
+    notified BOOLEAN DEFAULT FALSE,
     -- Qualification tracking
     amenities_found INTEGER,
     amenities_required INTEGER,
@@ -141,6 +142,17 @@ class Database:
             raise RuntimeError("Database not connected. Call connect() first.")
         return self._connection
 
+    # General query methods
+    async def fetch_all(self, query: str, params: tuple = ()) -> list[aiosqlite.Row]:
+        """Execute a query and return all rows."""
+        async with self.conn.execute(query, params) as cursor:
+            return await cursor.fetchall()
+
+    async def fetch_one(self, query: str, params: tuple = ()) -> Optional[aiosqlite.Row]:
+        """Execute a query and return a single row."""
+        async with self.conn.execute(query, params) as cursor:
+            return await cursor.fetchone()
+
     # Property methods
     async def get_property_by_listing_id(self, listing_id: str) -> Optional[Property]:
         """Get a property by its listing ID."""
@@ -242,6 +254,11 @@ class Database:
             ) VALUES (?, ?, ?, ?, ?)
             """,
             (property_id, amenities_found, amenities_required, percentage, recipients),
+        )
+        # Mark property as notified
+        await self.conn.execute(
+            "UPDATE properties SET notified = TRUE WHERE id = ?",
+            (property_id,),
         )
         await self.conn.commit()
 
@@ -412,16 +429,22 @@ class Database:
             return row["request_count"] if row else 0
 
     # Sale tracking methods
-    async def save_qualified_property(
-        self,
-        prop: Property,
-        amenities_found: int,
-        amenities_required: int,
-        percentage: float,
-        amenity_details: Optional[dict] = None,
-    ) -> int:
+    async def save_qualified_property(self, qualification: PropertyQualification) -> int:
         """Save a qualified property with its amenity details for tracking."""
-        amenity_json = json.dumps(amenity_details) if amenity_details else None
+        prop = qualification.property
+
+        # Build amenity details dict from qualification results
+        amenity_details = {}
+        for amenity_type, result in qualification.amenity_results.items():
+            amenity_details[amenity_type.value] = {
+                "found": result.found,
+                "distance": result.distance_miles,
+                "name": result.nearest.name if result.nearest else None,
+                "rating": result.nearest.rating if result.nearest else None,
+                "rating_source": result.nearest.rating_source if result.nearest else None,
+            }
+
+        amenity_json = json.dumps(amenity_details)
 
         await self.conn.execute(
             """
@@ -430,8 +453,8 @@ class Database:
                 price, bedrooms, bathrooms, sqft, has_pool, listing_url, photo_url,
                 first_seen_at, last_seen_at, original_list_price, current_list_price,
                 status, amenities_found, amenities_required, amenity_percentage,
-                amenity_details_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                amenity_details_json, notified
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(listing_id) DO UPDATE SET
                 price = excluded.price,
                 current_list_price = excluded.price,
@@ -439,7 +462,8 @@ class Database:
                 amenities_found = excluded.amenities_found,
                 amenities_required = excluded.amenities_required,
                 amenity_percentage = excluded.amenity_percentage,
-                amenity_details_json = excluded.amenity_details_json
+                amenity_details_json = excluded.amenity_details_json,
+                notified = excluded.notified
             """,
             (
                 prop.listing_id,
@@ -461,19 +485,35 @@ class Database:
                 prop.price,  # original_list_price
                 prop.price,  # current_list_price
                 "active",
-                amenities_found,
-                amenities_required,
-                percentage,
+                qualification.amenities_found,
+                qualification.amenities_required,
+                qualification.percentage,
                 amenity_json,
+                True,  # notified
             ),
         )
         await self.conn.commit()
 
+        # Record initial price in history
         async with self.conn.execute(
             "SELECT id FROM properties WHERE listing_id = ?", (prop.listing_id,)
         ) as cursor:
             row = await cursor.fetchone()
-            return row["id"]
+            property_id = row["id"]
+
+        # Check if we already have an initial price record
+        async with self.conn.execute(
+            "SELECT 1 FROM price_history WHERE property_id = ? AND change_type = 'initial'",
+            (property_id,)
+        ) as cursor:
+            if not await cursor.fetchone():
+                await self.conn.execute(
+                    "INSERT INTO price_history (property_id, price, change_type) VALUES (?, ?, 'initial')",
+                    (property_id, prop.price),
+                )
+                await self.conn.commit()
+
+        return property_id
 
     async def record_price_change(
         self, property_id: int, new_price: int, change_type: str = "update"
