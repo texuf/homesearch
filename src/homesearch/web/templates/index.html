@@ -80,10 +80,10 @@
 {% if properties %}
 <div class="property-grid" id="property-grid">
     {% for prop in properties %}
-    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies == false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %}"
+    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies is sameas false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %}"
          data-status="{{ prop.status or 'active' }}"
          data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
-         data-qualifies="{{ 'yes' if prop.qualifies == true else ('no' if prop.qualifies == false else 'unchecked') }}"
+         data-qualifies="{% if prop.qualifies is sameas true %}yes{% elif prop.qualifies is sameas false %}no{% else %}unchecked{% endif %}"
          data-date="{{ prop.first_seen_at }}"
          data-price="{{ prop.price or 0 }}"
          data-amenity="{{ prop.amenity_percentage or 0 }}"
@@ -98,9 +98,9 @@
         <div class="property-content">
             <!-- Badges -->
             <div class="property-badges">
-                {% if prop.qualifies == true %}
+                {% if prop.qualifies is sameas true %}
                 <span class="badge badge-qualified">QUALIFIED</span>
-                {% elif prop.qualifies == false %}
+                {% elif prop.qualifies is sameas false %}
                 <span class="badge badge-not-qualified">NOT QUALIFIED</span>
                 {% else %}
                 <span class="badge badge-unchecked">NOT CHECKED</span>
