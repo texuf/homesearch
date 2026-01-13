@@ -69,11 +69,12 @@ CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     property_id INTEGER NOT NULL REFERENCES properties(id),
     notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    notified_date TEXT NOT NULL,  -- YYYY-MM-DD format for unique constraint
     amenities_found INTEGER NOT NULL,
     amenities_required INTEGER NOT NULL,
     amenity_percentage REAL NOT NULL,
     email_sent_to TEXT NOT NULL,
-    UNIQUE(property_id, DATE(notified_at))
+    UNIQUE(property_id, notified_date)
 );
 
 CREATE INDEX IF NOT EXISTS idx_notifications_property ON notifications(property_id);
@@ -231,7 +232,7 @@ class Database:
         async with self.conn.execute(
             """
             SELECT 1 FROM notifications
-            WHERE property_id = ? AND DATE(notified_at) = ?
+            WHERE property_id = ? AND notified_date = ?
             """,
             (property_id, today),
         ) as cursor:
@@ -246,14 +247,15 @@ class Database:
         recipients: str,
     ) -> None:
         """Record that a notification was sent."""
+        today = date.today().isoformat()
         await self.conn.execute(
             """
             INSERT INTO notifications (
-                property_id, amenities_found, amenities_required,
+                property_id, notified_date, amenities_found, amenities_required,
                 amenity_percentage, email_sent_to
-            ) VALUES (?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (property_id, amenities_found, amenities_required, percentage, recipients),
+            (property_id, today, amenities_found, amenities_required, percentage, recipients),
         )
         # Mark property as notified
         await self.conn.execute(
