@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+
+{% block title %}Home Search - All Properties{% endblock %}
+
+{% block content %}
+<!-- Stats Overview -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.total }}</div>
+        <div class="stat-label">Total Properties</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.active }}</div>
+        <div class="stat-label">Active</div>
+    </div>
+    <div class="stat-card warning">
+        <div class="stat-value">{{ stats.pending }}</div>
+        <div class="stat-label">Pending</div>
+    </div>
+    <div class="stat-card success">
+        <div class="stat-value">{{ stats.sold }}</div>
+        <div class="stat-label">Sold</div>
+    </div>
+    <div class="stat-card info">
+        <div class="stat-value">{{ stats.with_pool }}</div>
+        <div class="stat-label">With Pool</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.avg_days_on_market }}</div>
+        <div class="stat-label">Avg Days on Market</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.avg_amenity_percentage|round|int }}%</div>
+        <div class="stat-label">Avg Amenity Score</div>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="filters">
+    <div class="filter-group">
+        <label for="status-filter">Status:</label>
+        <select id="status-filter" onchange="filterProperties()">
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="pending">Pending</option>
+            <option value="sold">Sold</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <label for="pool-filter">Pool:</label>
+        <select id="pool-filter" onchange="filterProperties()">
+            <option value="all">All</option>
+            <option value="yes">Has Pool</option>
+            <option value="no">No Pool</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <label for="sort-filter">Sort by:</label>
+        <select id="sort-filter" onchange="sortProperties()">
+            <option value="date-desc">Newest First</option>
+            <option value="date-asc">Oldest First</option>
+            <option value="price-desc">Price: High to Low</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="amenity-desc">Amenity Score: High to Low</option>
+            <option value="dom-desc">Days on Market: Most</option>
+        </select>
+    </div>
+</div>
+
+<!-- Properties Grid -->
+{% if properties %}
+<div class="property-grid" id="property-grid">
+    {% for prop in properties %}
+    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %}"
+         data-status="{{ prop.status or 'active' }}"
+         data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
+         data-date="{{ prop.first_seen_at }}"
+         data-price="{{ prop.price or 0 }}"
+         data-amenity="{{ prop.amenity_percentage or 0 }}"
+         data-dom="{{ prop.days_on_market or 0 }}">
+
+        {% if prop.photo_url %}
+        <img src="{{ prop.photo_url }}" alt="{{ prop.address }}" class="property-image" loading="lazy">
+        {% else %}
+        <div class="property-image-placeholder">🏠</div>
+        {% endif %}
+
+        <div class="property-content">
+            <!-- Badges -->
+            <div class="property-badges">
+                {% if prop.status == 'sold' %}
+                <span class="badge badge-sold">SOLD</span>
+                {% elif prop.status == 'pending' %}
+                <span class="badge badge-pending">PENDING</span>
+                {% else %}
+                <span class="badge badge-active">ACTIVE</span>
+                {% endif %}
+                {% if prop.has_pool %}
+                <span class="badge badge-pool">Pool</span>
+                {% endif %}
+            </div>
+
+            <!-- Price -->
+            {% if prop.status == 'sold' and prop.sale_price %}
+            <div class="property-price sold">{{ prop.original_list_price|currency }}</div>
+            <div class="sale-price">{{ prop.sale_price|currency }}</div>
+            {% else %}
+            <div class="property-price">{{ (prop.current_list_price or prop.price)|currency }}</div>
+            {% endif %}
+
+            <!-- Address -->
+            <div class="property-address">{{ prop.address }}</div>
+            <div class="property-location">{{ prop.city }}, {{ prop.state }} {{ prop.zip_code }}</div>
+
+            <!-- Specs -->
+            <div class="property-specs">
+                <span class="spec"><strong>{{ prop.bedrooms }}</strong> beds</span>
+                <span class="spec"><strong>{{ prop.bathrooms or 'N/A' }}</strong> baths</span>
+                {% if prop.sqft %}
+                <span class="spec"><strong>{{ "{:,}".format(prop.sqft) }}</strong> sqft</span>
+                {% endif %}
+            </div>
+
+            <!-- Amenity Score -->
+            <div class="amenity-bar">
+                <div class="amenity-bar-label">
+                    <span>Amenities</span>
+                    <span>{{ prop.amenities_found or 0 }}/{{ prop.amenities_required or 9 }} ({{ prop.amenity_percentage|percentage }})</span>
+                </div>
+                <div class="amenity-bar-track">
+                    {% set pct = prop.amenity_percentage or 0 %}
+                    <div class="amenity-bar-fill {% if pct >= 100 %}complete{% elif pct >= 50 %}partial{% else %}low{% endif %}"
+                         style="width: {{ pct }}%"></div>
+                </div>
+            </div>
+
+            <!-- School Ratings -->
+            {% if prop.school_ratings %}
+            <div class="school-ratings">
+                {% for school_type, info in prop.school_ratings.items() %}
+                <div class="school-rating">
+                    <span>{{ school_type }}:</span>
+                    <span class="rating {% if info.rating >= 4 %}high{% elif info.rating >= 3 %}medium{% else %}low{% endif %}">
+                        {{ "%.1f"|format(info.rating) }}
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Price History Summary -->
+            {% if prop.price_history and prop.price_history|length > 1 %}
+            <div class="price-history">
+                <div class="price-history-title">Price History ({{ prop.price_history|length }} changes)</div>
+                {% for change in prop.price_history[-3:] %}
+                <div class="price-change">
+                    <span class="date">{{ change.recorded_at|date }}</span>
+                    <span class="amount">{{ change.price|currency }}</span>
+                    {% if change.change_type %}
+                    <span class="type {{ change.change_type }}">{{ change.change_type|upper }}</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Meta -->
+            <div class="property-meta">
+                <div class="days-on-market">
+                    📅 {{ prop.days_on_market }} days on market
+                </div>
+                <a href="/property/{{ prop.id }}" class="view-btn">View Details</a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <h2>No Properties Found</h2>
+    <p>No tracked properties yet. Run the daily search to find qualifying properties.</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function filterProperties() {
+    const statusFilter = document.getElementById('status-filter').value;
+    const poolFilter = document.getElementById('pool-filter').value;
+    const cards = document.querySelectorAll('.property-card');
+
+    cards.forEach(card => {
+        const status = card.dataset.status;
+        const pool = card.dataset.pool;
+
+        const statusMatch = statusFilter === 'all' || status === statusFilter;
+        const poolMatch = poolFilter === 'all' || pool === poolFilter;
+
+        card.style.display = (statusMatch && poolMatch) ? 'block' : 'none';
+    });
+}
+
+function sortProperties() {
+    const sortBy = document.getElementById('sort-filter').value;
+    const grid = document.getElementById('property-grid');
+    const cards = Array.from(grid.querySelectorAll('.property-card'));
+
+    cards.sort((a, b) => {
+        switch(sortBy) {
+            case 'date-desc':
+                return new Date(b.dataset.date) - new Date(a.dataset.date);
+            case 'date-asc':
+                return new Date(a.dataset.date) - new Date(b.dataset.date);
+            case 'price-desc':
+                return parseFloat(b.dataset.price) - parseFloat(a.dataset.price);
+            case 'price-asc':
+                return parseFloat(a.dataset.price) - parseFloat(b.dataset.price);
+            case 'amenity-desc':
+                return parseFloat(b.dataset.amenity) - parseFloat(a.dataset.amenity);
+            case 'dom-desc':
+                return parseFloat(b.dataset.dom) - parseFloat(a.dataset.dom);
+            default:
+                return 0;
+        }
+    });
+
+    cards.forEach(card => grid.appendChild(card));
+}
+</script>
+{% endblock %}

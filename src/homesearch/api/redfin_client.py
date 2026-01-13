@@ -292,3 +292,111 @@ class RedfinClient:
         except Exception as e:
             logger.error(f"Failed to get property details for {property_id}: {e}")
             return None
+
+    async def check_property_status(self, listing_url: str) -> Optional[dict]:
+        """
+        Check the current status of a property (active, pending, sold).
+
+        Args:
+            listing_url: The Redfin listing URL
+
+        Returns:
+            Dict with status, sale_price (if sold), and sale_date (if sold)
+        """
+        await self.rate_limiter.acquire()
+
+        try:
+            # Fetch the listing page
+            response = await self.client.get(listing_url)
+            html = response.text
+
+            result = {
+                "status": "active",
+                "sale_price": None,
+                "sale_date": None,
+                "current_price": None,
+            }
+
+            # Check for sold status
+            if '"listingStatus":"Sold"' in html or 'data-rf-test-id="status-sold"' in html:
+                result["status"] = "sold"
+
+                # Try to extract sale price from JSON in page
+                import re
+
+                # Look for sold price pattern
+                sale_price_match = re.search(r'"soldPrice":\s*(\d+)', html)
+                if sale_price_match:
+                    result["sale_price"] = int(sale_price_match.group(1))
+
+                # Look for sale date
+                sale_date_match = re.search(r'"soldDate":\s*"([^"]+)"', html)
+                if sale_date_match:
+                    result["sale_date"] = sale_date_match.group(1)
+
+            elif '"listingStatus":"Pending"' in html or 'data-rf-test-id="status-pending"' in html:
+                result["status"] = "pending"
+
+            elif '"listingStatus":"Off Market"' in html:
+                result["status"] = "off_market"
+
+            # Get current list price
+            price_match = re.search(r'"listPrice":\s*(\d+)', html)
+            if price_match:
+                result["current_price"] = int(price_match.group(1))
+
+            return result
+
+        except Exception as e:
+            logger.error(f"Failed to check property status for {listing_url}: {e}")
+            return None
+
+    async def get_sold_data(self, address: str, city: str, state: str) -> Optional[dict]:
+        """
+        Search for sold data for a specific property by address.
+
+        This is useful when the listing URL is no longer valid.
+
+        Args:
+            address: Street address
+            city: City name
+            state: State code
+
+        Returns:
+            Dict with sale info or None if not found
+        """
+        await self.rate_limiter.acquire()
+
+        # Search for the address in sold listings
+        search_url = f"{self.BASE_URL}/stingray/do/location-autocomplete"
+        params = {
+            "location": f"{address}, {city}, {state}",
+            "v": 2,
+        }
+
+        try:
+            response = await self.client.get(search_url, params=params)
+            text = response.text
+            if text.startswith("{}&&"):
+                text = text[4:]
+
+            data = self._parse_json(text)
+            payload = data.get("payload", {})
+            sections = payload.get("sections", [])
+
+            for section in sections:
+                rows = section.get("rows", [])
+                for row in rows:
+                    if row.get("type") == "1":  # Address match
+                        url = row.get("url", "")
+                        if url:
+                            # Check if this property is sold
+                            status = await self.check_property_status(f"{self.BASE_URL}{url}")
+                            if status and status.get("status") == "sold":
+                                return status
+
+            return None
+
+        except Exception as e:
+            logger.error(f"Failed to search for sold data: {e}")
+            return None

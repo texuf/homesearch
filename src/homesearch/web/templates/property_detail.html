@@ -1,0 +1,551 @@
+{% extends "base.html" %}
+
+{% block title %}{{ property.address }} - Home Search{% endblock %}
+
+{% block extra_css %}
+<style>
+    .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--gray-500);
+        text-decoration: none;
+        font-size: 0.875rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .back-link:hover {
+        color: var(--primary);
+    }
+
+    .property-header {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    @media (max-width: 968px) {
+        .property-header {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .property-image-large {
+        width: 100%;
+        height: 400px;
+        object-fit: cover;
+        border-radius: 12px;
+        background: var(--gray-200);
+    }
+
+    .property-image-placeholder-large {
+        width: 100%;
+        height: 400px;
+        background: linear-gradient(135deg, var(--gray-200) 0%, var(--gray-300) 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gray-400);
+        font-size: 6rem;
+        border-radius: 12px;
+    }
+
+    .property-info {
+        background: white;
+        border-radius: 12px;
+        padding: 2rem;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .property-title {
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: var(--gray-800);
+        margin-bottom: 0.5rem;
+    }
+
+    .property-subtitle {
+        font-size: 1rem;
+        color: var(--gray-500);
+        margin-bottom: 1.5rem;
+    }
+
+    .price-section {
+        background: var(--gray-50);
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .price-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1rem;
+        text-align: center;
+    }
+
+    .price-item .label {
+        font-size: 0.75rem;
+        color: var(--gray-500);
+        text-transform: uppercase;
+        margin-bottom: 0.25rem;
+    }
+
+    .price-item .value {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--gray-800);
+    }
+
+    .price-item .value.sale {
+        color: var(--success);
+    }
+
+    .price-diff {
+        margin-top: 1rem;
+        padding: 0.75rem;
+        border-radius: 6px;
+        text-align: center;
+        font-size: 0.875rem;
+    }
+
+    .price-diff.above {
+        background: #d1fae5;
+        color: #065f46;
+    }
+
+    .price-diff.below {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .price-diff.at {
+        background: var(--gray-100);
+        color: var(--gray-600);
+    }
+
+    .specs-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .spec-item {
+        text-align: center;
+        padding: 1rem;
+        background: var(--gray-50);
+        border-radius: 8px;
+    }
+
+    .spec-item .value {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: var(--gray-800);
+    }
+
+    .spec-item .label {
+        font-size: 0.75rem;
+        color: var(--gray-500);
+    }
+
+    .detail-section {
+        background: white;
+        border-radius: 12px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .detail-section h2 {
+        font-size: 1.125rem;
+        font-weight: 600;
+        color: var(--gray-800);
+        margin-bottom: 1rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--gray-200);
+    }
+
+    .time-info {
+        display: flex;
+        align-items: center;
+        gap: 2rem;
+        padding: 1rem;
+        background: #eff6ff;
+        border-radius: 8px;
+    }
+
+    .time-stat {
+        text-align: center;
+    }
+
+    .time-stat .value {
+        font-size: 2rem;
+        font-weight: 700;
+        color: #1e40af;
+    }
+
+    .time-stat .label {
+        font-size: 0.75rem;
+        color: #3b82f6;
+    }
+
+    .time-dates {
+        font-size: 0.875rem;
+        color: var(--gray-600);
+    }
+
+    .time-dates div {
+        margin-bottom: 0.25rem;
+    }
+
+    .amenity-detail-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 1rem;
+    }
+
+    .amenity-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 1rem;
+        border-radius: 8px;
+        background: var(--gray-50);
+    }
+
+    .amenity-item.found {
+        background: #d1fae5;
+    }
+
+    .amenity-item.missing {
+        background: #fee2e2;
+    }
+
+    .amenity-icon {
+        font-size: 1.5rem;
+    }
+
+    .amenity-info {
+        flex: 1;
+    }
+
+    .amenity-name {
+        font-weight: 600;
+        color: var(--gray-800);
+    }
+
+    .amenity-meta {
+        font-size: 0.75rem;
+        color: var(--gray-500);
+    }
+
+    .amenity-rating {
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: white;
+    }
+
+    .amenity-rating.high { background: var(--success); }
+    .amenity-rating.medium { background: var(--warning); }
+    .amenity-rating.low { background: var(--danger); }
+
+    .price-history-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .price-history-table th,
+    .price-history-table td {
+        padding: 0.75rem 1rem;
+        text-align: left;
+        border-bottom: 1px solid var(--gray-200);
+    }
+
+    .price-history-table th {
+        font-size: 0.75rem;
+        color: var(--gray-500);
+        text-transform: uppercase;
+        background: var(--gray-50);
+    }
+
+    .change-badge {
+        display: inline-block;
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+
+    .change-badge.initial { background: var(--gray-200); color: var(--gray-600); }
+    .change-badge.decrease { background: #d1fae5; color: #065f46; }
+    .change-badge.increase { background: #fef3c7; color: #92400e; }
+    .change-badge.sold { background: var(--success); color: white; }
+
+    .action-buttons {
+        display: flex;
+        gap: 1rem;
+        margin-top: 1.5rem;
+    }
+
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.75rem 1.5rem;
+        border-radius: 8px;
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-decoration: none;
+        transition: all 0.2s;
+    }
+
+    .btn-primary {
+        background: var(--primary);
+        color: white;
+    }
+
+    .btn-primary:hover {
+        background: var(--primary-dark);
+    }
+
+    .btn-secondary {
+        background: var(--gray-200);
+        color: var(--gray-700);
+    }
+
+    .btn-secondary:hover {
+        background: var(--gray-300);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<a href="/" class="back-link">← Back to all properties</a>
+
+<div class="property-header">
+    <!-- Image -->
+    <div>
+        {% if property.photo_url %}
+        <img src="{{ property.photo_url }}" alt="{{ property.address }}" class="property-image-large">
+        {% else %}
+        <div class="property-image-placeholder-large">🏠</div>
+        {% endif %}
+    </div>
+
+    <!-- Main Info -->
+    <div class="property-info">
+        <div class="property-badges" style="margin-bottom: 1rem;">
+            {% if property.status == 'sold' %}
+            <span class="badge badge-sold">SOLD</span>
+            {% elif property.status == 'pending' %}
+            <span class="badge badge-pending">PENDING</span>
+            {% else %}
+            <span class="badge badge-active">ACTIVE</span>
+            {% endif %}
+            {% if property.has_pool %}
+            <span class="badge badge-pool">Has Pool</span>
+            {% endif %}
+        </div>
+
+        <h1 class="property-title">{{ property.address }}</h1>
+        <p class="property-subtitle">{{ property.city }}, {{ property.state }} {{ property.zip_code }}</p>
+
+        <!-- Price Section -->
+        <div class="price-section">
+            <div class="price-grid">
+                <div class="price-item">
+                    <div class="label">Original List</div>
+                    <div class="value">{{ (property.original_list_price or property.price)|currency }}</div>
+                </div>
+                <div class="price-item">
+                    <div class="label">Current/Final List</div>
+                    <div class="value">{{ (property.current_list_price or property.price)|currency }}</div>
+                </div>
+                <div class="price-item">
+                    <div class="label">{% if property.status == 'sold' %}Sale Price{% else %}Status{% endif %}</div>
+                    <div class="value {% if property.status == 'sold' %}sale{% endif %}">
+                        {% if property.status == 'sold' %}
+                        {{ property.sale_price|currency }}
+                        {% else %}
+                        {{ (property.status or 'active')|title }}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            {% if property.status == 'sold' and property.sale_price %}
+            {% set original = property.original_list_price or property.price %}
+            {% set diff = property.sale_price - original %}
+            {% set pct = ((diff / original) * 100) if original else 0 %}
+            <div class="price-diff {% if diff > 0 %}above{% elif diff < 0 %}below{% else %}at{% endif %}">
+                {% if diff > 0 %}
+                Sold <strong>{{ diff|currency }}</strong> ({{ "%.1f"|format(pct) }}%) <strong>above</strong> original asking
+                {% elif diff < 0 %}
+                Sold <strong>{{ (-diff)|currency }}</strong> ({{ "%.1f"|format(-pct) }}%) <strong>below</strong> original asking
+                {% else %}
+                Sold <strong>at</strong> original asking price
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Specs -->
+        <div class="specs-grid">
+            <div class="spec-item">
+                <div class="value">{{ property.bedrooms }}</div>
+                <div class="label">Bedrooms</div>
+            </div>
+            <div class="spec-item">
+                <div class="value">{{ property.bathrooms or 'N/A' }}</div>
+                <div class="label">Bathrooms</div>
+            </div>
+            <div class="spec-item">
+                <div class="value">{% if property.sqft %}{{ "{:,}".format(property.sqft) }}{% else %}N/A{% endif %}</div>
+                <div class="label">Sq Ft</div>
+            </div>
+            <div class="spec-item">
+                <div class="value">{{ property.days_on_market }}</div>
+                <div class="label">Days on Market</div>
+            </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="action-buttons">
+            {% if property.listing_url %}
+            <a href="{{ property.listing_url }}" target="_blank" class="btn btn-primary">
+                View on Redfin →
+            </a>
+            {% endif %}
+            <a href="https://www.google.com/maps/search/?api=1&query={{ property.latitude }},{{ property.longitude }}" target="_blank" class="btn btn-secondary">
+                View on Map
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Time on Market -->
+<div class="detail-section">
+    <h2>Time on Market</h2>
+    <div class="time-info">
+        <div class="time-stat">
+            <div class="value">{{ property.days_on_market }}</div>
+            <div class="label">Days on Market</div>
+        </div>
+        <div class="time-dates">
+            {% if property.first_seen_at %}
+            <div><strong>Listed:</strong> {{ property.first_seen_at|date }}</div>
+            {% endif %}
+            {% if property.status == 'sold' and property.sale_date %}
+            <div><strong>Sold:</strong> {{ property.sale_date|date }}</div>
+            {% endif %}
+            <div><strong>Last Updated:</strong> {{ property.last_seen_at|date }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Price History -->
+{% if property.price_history %}
+<div class="detail-section">
+    <h2>Price History</h2>
+    <table class="price-history-table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Price</th>
+                <th>Change</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for change in property.price_history %}
+            <tr>
+                <td>{{ change.recorded_at|date }}</td>
+                <td>{{ change.price|currency }}</td>
+                <td>
+                    {% if change.change_type %}
+                    <span class="change-badge {{ change.change_type }}">{{ change.change_type|upper }}</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            {% if property.status == 'sold' and property.sale_price %}
+            <tr>
+                <td>{{ property.sale_date|date }}</td>
+                <td><strong>{{ property.sale_price|currency }}</strong></td>
+                <td><span class="change-badge sold">SOLD</span></td>
+            </tr>
+            {% endif %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<!-- Amenity Details -->
+<div class="detail-section">
+    <h2>Amenities ({{ property.amenities_found or 0 }}/{{ property.amenities_required or 9 }} - {{ property.amenity_percentage|percentage }})</h2>
+
+    <!-- Amenity Bar -->
+    <div class="amenity-bar" style="margin-bottom: 1.5rem;">
+        <div class="amenity-bar-track" style="height: 12px;">
+            {% set pct = property.amenity_percentage or 0 %}
+            <div class="amenity-bar-fill {% if pct >= 100 %}complete{% elif pct >= 50 %}partial{% else %}low{% endif %}"
+                 style="width: {{ pct }}%"></div>
+        </div>
+    </div>
+
+    {% if property.amenity_details %}
+    <div class="amenity-detail-grid">
+        {% for amenity_name, details in property.amenity_details.items() %}
+        <div class="amenity-item {% if details.found %}found{% else %}missing{% endif %}">
+            <span class="amenity-icon">{% if details.found %}✓{% else %}✗{% endif %}</span>
+            <div class="amenity-info">
+                <div class="amenity-name">{{ amenity_name|replace('_', ' ')|title }}</div>
+                <div class="amenity-meta">
+                    {% if details.found %}
+                    {% if details.name %}{{ details.name }}{% endif %}
+                    {% if details.distance %} • {{ "%.1f"|format(details.distance) }} mi{% endif %}
+                    {% else %}
+                    Not found within range
+                    {% endif %}
+                </div>
+            </div>
+            {% if details.found and details.rating %}
+            <span class="amenity-rating {% if details.rating >= 4 %}high{% elif details.rating >= 3 %}medium{% else %}low{% endif %}">
+                {{ "%.1f"|format(details.rating) }}/5
+            </span>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p style="color: var(--gray-500);">No amenity details available.</p>
+    {% endif %}
+</div>
+
+<!-- School Ratings -->
+{% if property.school_ratings %}
+<div class="detail-section">
+    <h2>School Ratings</h2>
+    <div class="amenity-detail-grid">
+        {% for school_type, info in property.school_ratings.items() %}
+        <div class="amenity-item found">
+            <span class="amenity-icon">🏫</span>
+            <div class="amenity-info">
+                <div class="amenity-name">{{ school_type }}</div>
+                <div class="amenity-meta">
+                    {{ info.name }}
+                    {% if info.distance %} • {{ "%.1f"|format(info.distance) }} mi{% endif %}
+                </div>
+            </div>
+            <span class="amenity-rating {% if info.rating >= 4 %}high{% elif info.rating >= 3 %}medium{% else %}low{% endif %}">
+                {{ "%.1f"|format(info.rating) }}/5
+            </span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

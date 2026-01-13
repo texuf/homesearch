@@ -23,6 +23,7 @@ from homesearch.models import PropertyQualification
 from homesearch.services.amenity_service import AmenityService
 from homesearch.services.filter_service import FilterService
 from homesearch.services.property_service import PropertyService
+from homesearch.services.sold_property_service import SoldPropertyService
 
 # Set up logging
 logging.basicConfig(
@@ -50,6 +51,7 @@ class HomeSearchApp:
         self.amenity_service: Optional[AmenityService] = None
         self.filter_service: Optional[FilterService] = None
         self.property_service: Optional[PropertyService] = None
+        self.sold_property_service: Optional[SoldPropertyService] = None
         self.gmail: Optional[GmailClient] = None
 
     async def setup(self) -> None:
@@ -108,6 +110,7 @@ class HomeSearchApp:
         )
         self.filter_service = FilterService(self.amenity_service, self.settings)
         self.property_service = PropertyService(self.redfin, self.db, self.settings)
+        self.sold_property_service = SoldPropertyService(self.redfin, self.db)
 
         # Initialize email client
         self.gmail = GmailClient(self.settings)
@@ -132,6 +135,42 @@ class HomeSearchApp:
             await self.db.close()
 
         logger.info("Cleanup complete")
+
+    async def check_sold_properties(self) -> None:
+        """Check tracked properties for sales and send notifications."""
+        logger.info("Checking tracked properties for sales...")
+
+        try:
+            # Check all tracked properties for status changes
+            newly_sold = await self.sold_property_service.check_tracked_properties()
+
+            if newly_sold:
+                logger.info(f"Found {len(newly_sold)} newly sold properties")
+
+                # Send sold property notifications
+                success = await self.gmail.send_sold_property_alerts(newly_sold)
+                if success:
+                    # Mark as notified
+                    for sold in newly_sold:
+                        await self.db.mark_sale_notified(sold.property_id)
+                    logger.info(f"Sent sold notifications for {len(newly_sold)} properties")
+                else:
+                    logger.error("Failed to send sold property notifications")
+            else:
+                logger.info("No newly sold properties found")
+
+            # Also check for any pending sold notifications that may have failed before
+            pending_notifications = await self.sold_property_service.get_pending_sale_notifications()
+            if pending_notifications:
+                logger.info(f"Found {len(pending_notifications)} pending sale notifications to retry")
+                success = await self.gmail.send_sold_property_alerts(pending_notifications)
+                if success:
+                    for sold in pending_notifications:
+                        await self.db.mark_sale_notified(sold.property_id)
+                    logger.info(f"Sent pending notifications for {len(pending_notifications)} properties")
+
+        except Exception as e:
+            logger.exception(f"Failed to check sold properties: {e}")
 
     async def run_daily_job(self) -> None:
         """Execute the daily search and notification job."""
@@ -177,10 +216,11 @@ class HomeSearchApp:
             if qualified:
                 success = await self.gmail.send_property_alerts(qualified)
                 if success:
-                    # Record notifications
+                    # Record notifications and save for tracking
                     recipients = ", ".join(self.settings.recipients_list)
                     for q in qualified:
-                        prop_id = await self.db.upsert_property(q.property)
+                        # Save qualified property with amenity details for tracking
+                        prop_id = await self.db.save_qualified_property(q)
                         await self.db.record_notification(
                             prop_id,
                             q.amenities_found,
@@ -193,6 +233,9 @@ class HomeSearchApp:
                     logger.error("Failed to send email notifications")
             else:
                 logger.info("No new qualifying properties found today")
+
+            # Check tracked properties for sales
+            await self.check_sold_properties()
 
         except Exception as e:
             logger.exception(f"Daily job failed: {e}")
@@ -253,6 +296,11 @@ def main():
         default="San Francisco",
         help="Metro to search for --test mode",
     )
+    parser.add_argument(
+        "--check-sold",
+        action="store_true",
+        help="Only check tracked properties for sales (skip new property search)",
+    )
     args = parser.parse_args()
 
     async def async_main():
@@ -262,6 +310,8 @@ def main():
 
             if args.test:
                 await app.run_test(args.metro)
+            elif args.check_sold:
+                await app.check_sold_properties()
             elif args.once:
                 await app.run_daily_job()
             else:

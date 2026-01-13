@@ -31,11 +31,37 @@ CREATE TABLE IF NOT EXISTS properties (
     listing_url TEXT,
     photo_url TEXT,
     first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- Sale tracking fields
+    original_list_price INTEGER,
+    current_list_price INTEGER,
+    status TEXT DEFAULT 'active',  -- active, pending, sold, off_market
+    sale_price INTEGER,
+    sale_date TIMESTAMP,
+    sale_notified BOOLEAN DEFAULT FALSE,
+    -- Qualification tracking
+    amenities_found INTEGER,
+    amenities_required INTEGER,
+    amenity_percentage REAL,
+    amenity_details_json TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_properties_listing_id ON properties(listing_id);
 CREATE INDEX IF NOT EXISTS idx_properties_location ON properties(state, city);
+CREATE INDEX IF NOT EXISTS idx_properties_status ON properties(status);
+CREATE INDEX IF NOT EXISTS idx_properties_sale_notified ON properties(sale_notified);
+
+-- Track price history for properties
+CREATE TABLE IF NOT EXISTS price_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    property_id INTEGER NOT NULL REFERENCES properties(id),
+    price INTEGER NOT NULL,
+    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    change_type TEXT  -- initial, increase, decrease
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_history_property ON price_history(property_id);
+CREATE INDEX IF NOT EXISTS idx_price_history_date ON price_history(recorded_at);
 
 -- Track which properties qualified and when we notified
 CREATE TABLE IF NOT EXISTS notifications (
@@ -384,3 +410,215 @@ class Database:
         ) as cursor:
             row = await cursor.fetchone()
             return row["request_count"] if row else 0
+
+    # Sale tracking methods
+    async def save_qualified_property(
+        self,
+        prop: Property,
+        amenities_found: int,
+        amenities_required: int,
+        percentage: float,
+        amenity_details: Optional[dict] = None,
+    ) -> int:
+        """Save a qualified property with its amenity details for tracking."""
+        amenity_json = json.dumps(amenity_details) if amenity_details else None
+
+        await self.conn.execute(
+            """
+            INSERT INTO properties (
+                listing_id, address, city, state, zip_code, latitude, longitude,
+                price, bedrooms, bathrooms, sqft, has_pool, listing_url, photo_url,
+                first_seen_at, last_seen_at, original_list_price, current_list_price,
+                status, amenities_found, amenities_required, amenity_percentage,
+                amenity_details_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(listing_id) DO UPDATE SET
+                price = excluded.price,
+                current_list_price = excluded.price,
+                last_seen_at = excluded.last_seen_at,
+                amenities_found = excluded.amenities_found,
+                amenities_required = excluded.amenities_required,
+                amenity_percentage = excluded.amenity_percentage,
+                amenity_details_json = excluded.amenity_details_json
+            """,
+            (
+                prop.listing_id,
+                prop.address,
+                prop.city,
+                prop.state,
+                prop.zip_code,
+                prop.latitude,
+                prop.longitude,
+                prop.price,
+                prop.bedrooms,
+                prop.bathrooms,
+                prop.sqft,
+                prop.has_pool,
+                prop.listing_url,
+                prop.photo_url,
+                prop.first_seen_at.isoformat(),
+                datetime.now().isoformat(),
+                prop.price,  # original_list_price
+                prop.price,  # current_list_price
+                "active",
+                amenities_found,
+                amenities_required,
+                percentage,
+                amenity_json,
+            ),
+        )
+        await self.conn.commit()
+
+        async with self.conn.execute(
+            "SELECT id FROM properties WHERE listing_id = ?", (prop.listing_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            return row["id"]
+
+    async def record_price_change(
+        self, property_id: int, new_price: int, change_type: str = "update"
+    ) -> None:
+        """Record a price change for a property."""
+        # Get current price
+        async with self.conn.execute(
+            "SELECT current_list_price FROM properties WHERE id = ?", (property_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            if row:
+                old_price = row["current_list_price"]
+                if old_price and old_price != new_price:
+                    if new_price > old_price:
+                        change_type = "increase"
+                    else:
+                        change_type = "decrease"
+
+        # Record in price history
+        await self.conn.execute(
+            """
+            INSERT INTO price_history (property_id, price, change_type)
+            VALUES (?, ?, ?)
+            """,
+            (property_id, new_price, change_type),
+        )
+
+        # Update current price
+        await self.conn.execute(
+            "UPDATE properties SET current_list_price = ?, last_seen_at = ? WHERE id = ?",
+            (new_price, datetime.now().isoformat(), property_id),
+        )
+        await self.conn.commit()
+
+    async def get_price_history(self, property_id: int) -> list[dict]:
+        """Get price history for a property."""
+        async with self.conn.execute(
+            """
+            SELECT price, recorded_at, change_type
+            FROM price_history
+            WHERE property_id = ?
+            ORDER BY recorded_at ASC
+            """,
+            (property_id,),
+        ) as cursor:
+            rows = await cursor.fetchall()
+            return [
+                {
+                    "price": row["price"],
+                    "recorded_at": datetime.fromisoformat(row["recorded_at"]),
+                    "change_type": row["change_type"],
+                }
+                for row in rows
+            ]
+
+    async def update_property_status(
+        self,
+        property_id: int,
+        status: str,
+        sale_price: Optional[int] = None,
+        sale_date: Optional[datetime] = None,
+    ) -> None:
+        """Update property status (active, pending, sold, off_market)."""
+        if status == "sold" and sale_price:
+            await self.conn.execute(
+                """
+                UPDATE properties
+                SET status = ?, sale_price = ?, sale_date = ?
+                WHERE id = ?
+                """,
+                (status, sale_price, sale_date.isoformat() if sale_date else datetime.now().isoformat(), property_id),
+            )
+        else:
+            await self.conn.execute(
+                "UPDATE properties SET status = ? WHERE id = ?",
+                (status, property_id),
+            )
+        await self.conn.commit()
+
+    async def get_tracked_properties(self) -> list[dict]:
+        """Get all properties we're tracking that haven't been marked as sold+notified."""
+        async with self.conn.execute(
+            """
+            SELECT id, listing_id, address, city, state, zip_code, latitude, longitude,
+                   price, bedrooms, bathrooms, sqft, has_pool, listing_url, photo_url,
+                   first_seen_at, original_list_price, current_list_price, status,
+                   amenities_found, amenities_required, amenity_percentage, amenity_details_json
+            FROM properties
+            WHERE sale_notified = FALSE
+            AND status != 'off_market'
+            ORDER BY first_seen_at DESC
+            """
+        ) as cursor:
+            rows = await cursor.fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "listing_id": row["listing_id"],
+                    "address": row["address"],
+                    "city": row["city"],
+                    "state": row["state"],
+                    "zip_code": row["zip_code"],
+                    "latitude": row["latitude"],
+                    "longitude": row["longitude"],
+                    "price": row["price"],
+                    "bedrooms": row["bedrooms"],
+                    "bathrooms": row["bathrooms"],
+                    "sqft": row["sqft"],
+                    "has_pool": bool(row["has_pool"]),
+                    "listing_url": row["listing_url"],
+                    "photo_url": row["photo_url"],
+                    "first_seen_at": datetime.fromisoformat(row["first_seen_at"]),
+                    "original_list_price": row["original_list_price"],
+                    "current_list_price": row["current_list_price"],
+                    "status": row["status"],
+                    "amenities_found": row["amenities_found"],
+                    "amenities_required": row["amenities_required"],
+                    "amenity_percentage": row["amenity_percentage"],
+                    "amenity_details_json": row["amenity_details_json"],
+                }
+                for row in rows
+            ]
+
+    async def get_sold_properties_to_notify(self) -> list[dict]:
+        """Get sold properties that haven't been notified yet."""
+        async with self.conn.execute(
+            """
+            SELECT id, listing_id, address, city, state, zip_code,
+                   price, bedrooms, bathrooms, sqft, has_pool, listing_url,
+                   first_seen_at, original_list_price, current_list_price,
+                   sale_price, sale_date, amenities_found, amenities_required,
+                   amenity_percentage, amenity_details_json
+            FROM properties
+            WHERE status = 'sold'
+            AND sale_notified = FALSE
+            AND sale_price IS NOT NULL
+            """
+        ) as cursor:
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
+    async def mark_sale_notified(self, property_id: int) -> None:
+        """Mark a sold property as notified."""
+        await self.conn.execute(
+            "UPDATE properties SET sale_notified = TRUE WHERE id = ?",
+            (property_id,),
+        )
+        await self.conn.commit()
