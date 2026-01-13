@@ -11,6 +11,61 @@ from homesearch.models import MetroArea, Property
 
 logger = logging.getLogger(__name__)
 
+# Redfin region IDs for major cities (to avoid scraping city pages)
+# These can be found by inspecting Redfin network requests
+REDFIN_REGION_IDS = {
+    "New York": 30749,
+    "Los Angeles": 11203,
+    "Chicago": 17426,
+    "Dallas": 30794,
+    "Houston": 13158,
+    "Washington": 12839,
+    "Philadelphia": 40468,
+    "Miami": 11458,
+    "Atlanta": 10313,
+    "Boston": 1826,
+    "Phoenix": 14240,
+    "San Francisco": 17151,
+    "Riverside": 15022,
+    "Detroit": 17762,
+    "Seattle": 16163,
+    "Minneapolis": 11591,
+    "San Diego": 13654,
+    "Tampa": 24113,
+    "Denver": 5155,
+    "Saint Louis": 805,
+    "Baltimore": 2868,
+    "Orlando": 15818,
+    "Charlotte": 3105,
+    "San Antonio": 17986,
+    "Portland": 14734,
+    "Sacramento": 7499,
+    "Pittsburgh": 14753,
+    "Austin": 30818,
+    "Las Vegas": 10201,
+    "Cincinnati": 4286,
+    "Kansas City": 9545,
+    "Columbus": 17700,
+    "Indianapolis": 8834,
+    "Cleveland": 17657,
+    "San Jose": 17420,
+    "Nashville": 26508,
+    "Virginia Beach": 18315,
+    "Providence": 6910,
+    "Milwaukee": 11544,
+    "Jacksonville": 6846,
+    "Memphis": 24358,
+    "Oklahoma City": 15050,
+    "Louisville": 16228,
+    "Richmond": 15098,
+    "New Orleans": 12247,
+    "Hartford": 8098,
+    "Salt Lake City": 15376,
+    "Birmingham": 1655,
+    "Buffalo": 2270,
+    "Raleigh": 21597,
+}
+
 # Top US metro areas with bounding boxes
 # Format: (name, state, min_lat, max_lat, min_lng, max_lng, priority)
 # Priority: lower = searched first
@@ -18,9 +73,9 @@ TOP_METROS = [
     MetroArea("New York", "NY", 40.4774, 41.0293, -74.2591, -73.7002, 1),
     MetroArea("Los Angeles", "CA", 33.7037, 34.3373, -118.6682, -117.6462, 2),
     MetroArea("Chicago", "IL", 41.6445, 42.0230, -88.2631, -87.5245, 3),
-    MetroArea("Dallas-Fort Worth", "TX", 32.5452, 33.2167, -97.5039, -96.4636, 4),
+    MetroArea("Dallas", "TX", 32.5452, 33.2167, -97.5039, -96.4636, 4),
     MetroArea("Houston", "TX", 29.5233, 30.1107, -95.7897, -94.9896, 5),
-    MetroArea("Washington DC", "DC", 38.7916, 39.1247, -77.2995, -76.9094, 6),
+    MetroArea("Washington", "DC", 38.7916, 39.1247, -77.2995, -76.9094, 6),
     MetroArea("Philadelphia", "PA", 39.8670, 40.1379, -75.2802, -74.9558, 7),
     MetroArea("Miami", "FL", 25.5584, 26.0107, -80.4872, -80.1186, 8),
     MetroArea("Atlanta", "GA", 33.6479, 33.9869, -84.5512, -84.2893, 9),
@@ -34,7 +89,7 @@ TOP_METROS = [
     MetroArea("San Diego", "CA", 32.5343, 33.1140, -117.2822, -116.9081, 17),
     MetroArea("Tampa", "FL", 27.8214, 28.1713, -82.7378, -82.3454, 18),
     MetroArea("Denver", "CO", 39.6144, 39.9142, -105.1098, -104.7092, 19),
-    MetroArea("St. Louis", "MO", 38.5349, 38.7747, -90.4428, -90.1666, 20),
+    MetroArea("Saint Louis", "MO", 38.5349, 38.7747, -90.4428, -90.1666, 20),
     MetroArea("Baltimore", "MD", 39.2018, 39.3718, -76.7114, -76.5294, 21),
     MetroArea("Orlando", "FL", 28.3535, 28.6155, -81.5085, -81.2235, 22),
     MetroArea("Charlotte", "NC", 35.0923, 35.3273, -80.9431, -80.7131, 23),
@@ -137,14 +192,17 @@ class PropertyService:
         logger.info(f"Searching {metro.name}, {metro.state_code}")
 
         try:
-            properties = await self.redfin.search_region(
-                min_lat=metro.min_lat,
-                max_lat=metro.max_lat,
-                min_lng=metro.min_lng,
-                max_lng=metro.max_lng,
+            # Get pre-configured region ID if available
+            region_id = REDFIN_REGION_IDS.get(metro.name)
+
+            # Use city search with region ID (avoids scraping city pages)
+            properties = await self.redfin.search_city(
+                city=metro.name,
+                state=metro.state_code,
                 min_price=0,
                 max_price=self.settings.max_price,
                 min_beds=self.settings.min_bedrooms,
+                region_id=region_id,
             )
 
             total_found = len(properties)

@@ -108,6 +108,50 @@ class RedfinClient:
             logger.error(f"Redfin request failed: {e}")
             return []
 
+    async def search_by_region_id(
+        self,
+        region_id: int,
+        min_price: int = 0,
+        max_price: int = 5_000_000,
+        min_beds: int = 3,
+    ) -> list[Property]:
+        """
+        Search for properties using a known Redfin region ID.
+
+        This is the most reliable method as it doesn't require scraping.
+        """
+        await self.rate_limiter.acquire()
+
+        params = {
+            "al": 1,
+            "region_id": region_id,
+            "region_type": 6,  # City
+            "num_homes": 350,
+            "ord": "redfin-recommended-asc",
+            "page_number": 1,
+            "sf": "1,2,3,5,6,7",
+            "status": 9,
+            "uipt": "1,2,3,4,5,6,7,8",
+            "v": 8,
+            "min_price": min_price,
+            "max_price": max_price,
+            "num_beds": min_beds,
+        }
+
+        try:
+            response = await self.client.get(self.STINGRAY_URL, params=params)
+
+            text = response.text
+            if text.startswith("{}&&"):
+                text = text[4:]
+
+            data = self._parse_json(text)
+            return self._extract_properties(data)
+
+        except Exception as e:
+            logger.error(f"Redfin region search failed for region {region_id}: {e}")
+            return []
+
     async def search_city(
         self,
         city: str,
@@ -115,15 +159,23 @@ class RedfinClient:
         min_price: int = 0,
         max_price: int = 5_000_000,
         min_beds: int = 3,
+        region_id: Optional[int] = None,
     ) -> list[Property]:
         """
         Search for properties in a city.
 
-        This first gets the city's region ID, then searches.
+        If region_id is provided, uses it directly.
+        Otherwise, attempts to scrape the city page to find it.
         """
+        # If we have a region_id, use it directly
+        if region_id:
+            return await self.search_by_region_id(
+                region_id, min_price, max_price, min_beds
+            )
+
+        # Otherwise try to scrape the region ID (may be rate limited)
         await self.rate_limiter.acquire()
 
-        # First, get the city's search page to find the region
         city_slug = f"{city.lower().replace(' ', '-')}-{state.lower()}"
         search_url = f"{self.BASE_URL}/city/{city_slug}"
 
@@ -135,34 +187,10 @@ class RedfinClient:
                 logger.warning(f"Could not find region ID for {city}, {state}")
                 return []
 
-            region_id = match.group(1)
-
-            # Now search with the region ID
-            params = {
-                "al": 1,
-                "region_id": region_id,
-                "region_type": 6,  # City
-                "num_homes": 350,
-                "ord": "redfin-recommended-asc",
-                "page_number": 1,
-                "sf": "1,2,3,5,6,7",
-                "status": 9,
-                "uipt": "1,2,3,4,5,6,7,8",
-                "v": 8,
-                "min_price": min_price,
-                "max_price": max_price,
-                "num_beds": min_beds,
-            }
-
-            await self.rate_limiter.acquire()
-            response = await self.client.get(self.STINGRAY_URL, params=params)
-
-            text = response.text
-            if text.startswith("{}&&"):
-                text = text[4:]
-
-            data = self._parse_json(text)
-            return self._extract_properties(data)
+            scraped_region_id = int(match.group(1))
+            return await self.search_by_region_id(
+                scraped_region_id, min_price, max_price, min_beds
+            )
 
         except Exception as e:
             logger.error(f"Redfin city search failed for {city}, {state}: {e}")
@@ -200,9 +228,12 @@ class RedfinClient:
 
     def _parse_home(self, home: dict) -> Optional[Property]:
         """Parse a single home from Redfin data."""
-        # Get coordinates
-        lat = home.get("latLong", {}).get("latitude")
-        lng = home.get("latLong", {}).get("longitude")
+        # Get coordinates - nested under latLong.value
+        lat_long = home.get("latLong", {})
+        if isinstance(lat_long, dict) and "value" in lat_long:
+            lat_long = lat_long.get("value", {})
+        lat = lat_long.get("latitude")
+        lng = lat_long.get("longitude")
 
         if lat is None or lng is None:
             return None
