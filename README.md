@@ -157,7 +157,13 @@ Then open http://localhost:8000 in your browser.
 Custom port:
 
 ```bash
-PYTHONPATH=src python3 -m homesearch.main --web --port 3000
+PYTHONPATH=src python3 -m homesearch.main --web --port 3169
+```
+
+reload
+
+```bash
+PYTHONPATH=src python3 -m homesearch.main --web --reload --port 3169
 ```
 
 ## Web Dashboard Features

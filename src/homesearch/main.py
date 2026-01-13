@@ -346,20 +346,35 @@ def main():
         default=8000,
         help="Port for the web server (default: 8000)",
     )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="Enable auto-reload for web server (development mode)",
+    )
     args = parser.parse_args()
 
     async def async_main():
         # Handle web server separately (doesn't need full app setup)
         if args.web:
             import uvicorn
-            from homesearch.web.app import app as web_app
 
-            logger.info(f"Starting web server on http://localhost:{args.port}")
+            logger.info(f"Starting web server on http://0.0.0.0:{args.port}")
+            if args.reload:
+                logger.info("Auto-reload enabled (development mode)")
+
+            # When reload is enabled, pass app as string import path
+            app_target = "homesearch.web.app:app" if args.reload else None
+            if not args.reload:
+                from homesearch.web.app import app as web_app
+                app_target = web_app
+
             config = uvicorn.Config(
-                web_app,
+                app_target,
                 host="0.0.0.0",
                 port=args.port,
                 log_level="info",
+                reload=args.reload,
+                reload_dirs=["src/homesearch"] if args.reload else None,
             )
             server = uvicorn.Server(config)
             await server.serve()
