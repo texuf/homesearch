@@ -152,6 +152,24 @@
             font-size: 11px;
             opacity: 0.8;
         }
+        .school-rating {
+            background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: bold;
+            margin-left: 4px;
+        }
+        .school-rating.high {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        }
+        .school-rating.medium {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+        }
+        .school-rating.low {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+        }
         .view-btn {
             display: inline-block;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -213,6 +231,11 @@
                     <div class="amenity {% if result.found %}found{% else %}missing{% endif %}">
                         <span class="amenity-icon">{% if result.found %}&#10004;{% else %}&#10008;{% endif %}</span>
                         <span>{{ amenity_type.display_name }}</span>
+                        {% if result.found and result.nearest and result.nearest.has_rating %}
+                        <span class="school-rating {% if result.nearest.rating >= 4 %}high{% elif result.nearest.rating >= 3 %}medium{% else %}low{% endif %}">
+                            {{ result.nearest.rating_display }}
+                        </span>
+                        {% endif %}
                         {% if result.found and result.distance_miles %}
                         <span class="amenity-distance">{{ "%.1f"|format(result.distance_miles) }} mi</span>
                         {% endif %}

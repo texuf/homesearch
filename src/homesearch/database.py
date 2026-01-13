@@ -246,6 +246,8 @@ class Database:
                         address=a.get("address"),
                         source=a.get("source", "cache"),
                         distance_miles=a.get("distance_miles"),
+                        rating=a.get("rating"),
+                        rating_source=a.get("rating_source"),
                     )
                     for a in data
                 ]
@@ -273,6 +275,8 @@ class Database:
                     "address": a.address,
                     "source": a.source,
                     "distance_miles": a.distance_miles,
+                    "rating": a.rating,
+                    "rating_source": a.rating_source,
                 }
                 for a in amenities
             ]

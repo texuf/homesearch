@@ -14,6 +14,7 @@ from homesearch.api.base_client import TokenBucketRateLimiter
 from homesearch.api.google_places_client import GooglePlacesClient
 from homesearch.api.overpass_client import OverpassClient
 from homesearch.api.redfin_client import RedfinClient
+from homesearch.api.schooldigger_client import SchoolDiggerClient
 from homesearch.api.yelp_client import YelpClient
 from homesearch.config import Settings, get_settings
 from homesearch.database import Database
@@ -45,6 +46,7 @@ class HomeSearchApp:
         self.osm: Optional[OverpassClient] = None
         self.yelp: Optional[YelpClient] = None
         self.google: Optional[GooglePlacesClient] = None
+        self.schooldigger: Optional[SchoolDiggerClient] = None
         self.amenity_service: Optional[AmenityService] = None
         self.filter_service: Optional[FilterService] = None
         self.property_service: Optional[PropertyService] = None
@@ -88,9 +90,21 @@ class HomeSearchApp:
         else:
             logger.info("Google Places API not configured (optional)")
 
+        # SchoolDigger is optional (for school ratings)
+        if self.settings.schooldigger_app_id and self.settings.schooldigger_app_key:
+            schooldigger_limiter = TokenBucketRateLimiter(rate=1.0, capacity=5)
+            self.schooldigger = SchoolDiggerClient(
+                self.settings.schooldigger_app_id,
+                self.settings.schooldigger_app_key.get_secret_value(),
+                schooldigger_limiter,
+            )
+            logger.info("SchoolDigger API enabled for school ratings")
+        else:
+            logger.info("SchoolDigger API not configured (school ratings disabled)")
+
         # Initialize services
         self.amenity_service = AmenityService(
-            self.osm, self.yelp, self.google, self.db
+            self.osm, self.yelp, self.google, self.db, self.schooldigger
         )
         self.filter_service = FilterService(self.amenity_service, self.settings)
         self.property_service = PropertyService(self.redfin, self.db, self.settings)
@@ -112,6 +126,8 @@ class HomeSearchApp:
             await self.yelp.close()
         if self.google:
             await self.google.close()
+        if self.schooldigger:
+            await self.schooldigger.close()
         if self.db:
             await self.db.close()
 

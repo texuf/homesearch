@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     google_places_api_key: Optional[SecretStr] = Field(
         default=None, description="Google Places API key (optional backup)"
     )
+    schooldigger_app_id: Optional[str] = Field(
+        default=None, description="SchoolDigger API app ID (for school ratings)"
+    )
+    schooldigger_app_key: Optional[SecretStr] = Field(
+        default=None, description="SchoolDigger API app key (for school ratings)"
+    )
 
     # Gmail Settings
     gmail_sender_email: str = Field(..., description="Gmail address to send from")

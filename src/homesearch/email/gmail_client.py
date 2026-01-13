@@ -127,7 +127,10 @@ class GmailClient:
             for amenity_type, result in q.amenity_results.items():
                 status = "Found" if result.found else "NOT FOUND"
                 distance = f" ({result.distance_miles:.1f} mi)" if result.distance_miles else ""
-                lines.append(f"  - {amenity_type.display_name}: {status}{distance}")
+                rating = ""
+                if result.found and result.nearest and result.nearest.has_rating:
+                    rating = f" [Rating: {result.nearest.rating_display}]"
+                lines.append(f"  - {amenity_type.display_name}: {status}{distance}{rating}")
 
             if prop.listing_url:
                 lines.append(f"\nView listing: {prop.listing_url}")

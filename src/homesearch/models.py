@@ -24,6 +24,11 @@ class AmenityType(Enum):
         """Human-readable name for the amenity type."""
         return self.value.replace("_", " ").title()
 
+    @property
+    def is_school(self) -> bool:
+        """Check if this amenity type is a school."""
+        return self in (AmenityType.GRADE_SCHOOL, AmenityType.HIGH_SCHOOL)
+
 
 # Mapping of amenity types to search parameters for each API
 AMENITY_SEARCH_CONFIG = {
@@ -131,8 +136,26 @@ class Amenity:
     latitude: float
     longitude: float
     address: Optional[str] = None
-    source: str = "unknown"  # osm, yelp, or google
+    source: str = "unknown"  # osm, yelp, google, or schooldigger
     distance_miles: Optional[float] = None
+    rating: Optional[float] = None  # School rating (1-10 scale) or Yelp rating (1-5)
+    rating_source: Optional[str] = None  # e.g., "GreatSchools", "SchoolDigger", "Yelp"
+
+    @property
+    def has_rating(self) -> bool:
+        """Check if this amenity has a rating."""
+        return self.rating is not None
+
+    @property
+    def rating_display(self) -> str:
+        """Format rating for display."""
+        if self.rating is None:
+            return "N/A"
+        if self.rating_source == "SchoolDigger":
+            # SchoolDigger uses 1-5 stars
+            return f"{self.rating:.1f}/5"
+        # Default to 10-point scale for schools
+        return f"{self.rating:.1f}/10"
 
 
 @dataclass

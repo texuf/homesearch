@@ -1,8 +1,8 @@
-"""Amenity aggregation service combining OSM, Yelp, and Google Places."""
+"""Amenity aggregation service combining OSM, Yelp, Google Places, and SchoolDigger."""
 
 import asyncio
 import logging
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from homesearch.api.google_places_client import GooglePlacesClient
 from homesearch.api.overpass_client import OverpassClient
@@ -10,6 +10,9 @@ from homesearch.api.yelp_client import YelpClient
 from homesearch.database import Database
 from homesearch.models import Amenity, AmenityResult, AmenityType
 from homesearch.services.distance_service import haversine, miles_to_meters
+
+if TYPE_CHECKING:
+    from homesearch.api.schooldigger_client import SchoolDiggerClient
 
 logger = logging.getLogger(__name__)
 
@@ -19,9 +22,10 @@ class AmenityService:
     Service for finding amenities near a location.
 
     Uses a tiered approach:
-    1. Search OpenStreetMap (free, unlimited)
-    2. Search Yelp (free, 5000/day)
-    3. If both empty, search Google Places (paid backup)
+    1. For schools: Try SchoolDigger first (includes ratings)
+    2. Search OpenStreetMap (free, unlimited)
+    3. Search Yelp (free, 5000/day)
+    4. If all empty, search Google Places (paid backup)
 
     Results are cached for 24 hours.
     """
@@ -32,11 +36,13 @@ class AmenityService:
         yelp_client: YelpClient,
         google_client: Optional[GooglePlacesClient],
         database: Database,
+        schooldigger_client: Optional["SchoolDiggerClient"] = None,
     ):
         self.osm = osm_client
         self.yelp = yelp_client
         self.google = google_client
         self.db = database
+        self.schooldigger = schooldigger_client
 
     async def find_amenity(
         self,
@@ -81,10 +87,30 @@ class AmenityService:
         """
         Search for amenities using tiered approach.
 
+        For schools:
+        1. Try SchoolDigger first (includes ratings)
+        2. Fall back to OSM + Yelp if no results
+
+        For other amenities:
         1. OSM + Yelp in parallel (both free)
         2. If both return empty, try Google (paid)
         """
         radius_meters = int(miles_to_meters(radius_miles))
+
+        # For schools, try SchoolDigger first to get ratings
+        if amenity_type.is_school and self.schooldigger:
+            try:
+                schooldigger_results = await self.schooldigger.find_rated_schools(
+                    lat, lon, amenity_type, radius_miles
+                )
+                if schooldigger_results:
+                    logger.info(
+                        f"Found {len(schooldigger_results)} {amenity_type.value} "
+                        f"with ratings from SchoolDigger"
+                    )
+                    return schooldigger_results
+            except Exception as e:
+                logger.warning(f"SchoolDigger search failed for {amenity_type}: {e}")
 
         # Search OSM and Yelp in parallel
         osm_task = self.osm.search_amenities(lat, lon, amenity_type, radius_meters)
@@ -139,6 +165,7 @@ class AmenityService:
         Deduplicate amenities by geographic proximity.
 
         Two amenities within 50 meters are considered the same place.
+        Prefer amenities with ratings when deduplicating.
         """
         if not amenities:
             return []
@@ -148,7 +175,7 @@ class AmenityService:
 
         for amenity in amenities:
             is_duplicate = False
-            for existing in unique:
+            for i, existing in enumerate(unique):
                 distance = haversine(
                     amenity.latitude,
                     amenity.longitude,
@@ -157,6 +184,9 @@ class AmenityService:
                 )
                 if distance < threshold_miles:
                     is_duplicate = True
+                    # Prefer the one with a rating
+                    if amenity.has_rating and not existing.has_rating:
+                        unique[i] = amenity
                     break
             if not is_duplicate:
                 unique.append(amenity)
@@ -197,6 +227,10 @@ class AmenityService:
             )
 
         # Sort by distance and get nearest
+        # For schools, prefer rated schools that are still nearby
+        if amenity_type.is_school:
+            candidates = self._prefer_rated_schools(candidates)
+
         candidates.sort(key=lambda x: x[0])
         distance, nearest = candidates[0]
 
@@ -206,6 +240,40 @@ class AmenityService:
             nearest=nearest,
             distance_miles=distance,
         )
+
+    def _prefer_rated_schools(
+        self, candidates: list[tuple[float, Amenity]]
+    ) -> list[tuple[float, Amenity]]:
+        """
+        For schools, prefer those with ratings if they're not much farther.
+
+        If a rated school is within 0.5 miles of the nearest unrated school,
+        prefer the rated one.
+        """
+        if not candidates:
+            return candidates
+
+        # Separate rated and unrated
+        rated = [(d, a) for d, a in candidates if a.has_rating]
+        unrated = [(d, a) for d, a in candidates if not a.has_rating]
+
+        if not rated:
+            return candidates
+
+        # Get closest rated school
+        rated.sort(key=lambda x: x[0])
+        closest_rated_dist, closest_rated = rated[0]
+
+        # Get closest overall
+        candidates.sort(key=lambda x: x[0])
+        closest_dist, _ = candidates[0]
+
+        # If rated school is within 0.5 miles of the closest, prioritize it
+        if closest_rated_dist <= closest_dist + 0.5:
+            # Move rated schools to front, maintaining distance order
+            return rated + unrated
+
+        return candidates
 
     async def find_all_amenities(
         self,
