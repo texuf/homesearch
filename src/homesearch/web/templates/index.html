@@ -38,7 +38,16 @@
 <!-- Filters -->
 <div class="filters">
     <div class="filter-group">
-        <label for="qualify-filter">Status:</label>
+        <label for="region-filter">Region:</label>
+        <select id="region-filter" onchange="filterProperties()">
+            <option value="all">All Regions</option>
+            {% for city, count in regions %}
+            <option value="{{ city }}">{{ city }} ({{ count }})</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="filter-group">
+        <label for="qualify-filter">Qualification:</label>
         <select id="qualify-filter" onchange="filterProperties()">
             <option value="all">All</option>
             <option value="yes">Qualified</option>
@@ -81,6 +90,7 @@
 <div class="property-grid" id="property-grid">
     {% for prop in properties %}
     <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies is sameas false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %}"
+         data-city="{{ prop.city }}"
          data-status="{{ prop.status or 'active' }}"
          data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
          data-qualifies="{% if prop.qualifies is sameas true %}yes{% elif prop.qualifies is sameas false %}no{% else %}unchecked{% endif %}"
@@ -203,12 +213,19 @@
 {% block extra_js %}
 <script>
 function filterProperties() {
+    const regionFilter = document.getElementById('region-filter').value;
     const qualifyFilter = document.getElementById('qualify-filter').value;
     const statusFilter = document.getElementById('status-filter').value;
     const poolFilter = document.getElementById('pool-filter').value;
     const cards = document.querySelectorAll('.property-card');
 
+    if (cards.length === 0) return;
+
+    // Count matches per region (excluding region filter itself)
+    const regionCounts = {};
+
     cards.forEach(card => {
+        const city = card.dataset.city;
         const qualifies = card.dataset.qualifies;
         const status = card.dataset.status;
         const pool = card.dataset.pool;
@@ -221,13 +238,43 @@ function filterProperties() {
         const statusMatch = statusFilter === 'all' || status === statusFilter;
         const poolMatch = poolFilter === 'all' || pool === poolFilter;
 
-        card.style.display = (qualifyMatch && statusMatch && poolMatch) ? 'block' : 'none';
+        // Check if matches non-region filters (for updating region counts)
+        const matchesOtherFilters = qualifyMatch && statusMatch && poolMatch;
+        if (matchesOtherFilters && city) {
+            regionCounts[city] = (regionCounts[city] || 0) + 1;
+        }
+
+        // Apply all filters including region
+        const regionMatch = regionFilter === 'all' || city === regionFilter;
+        card.style.display = (regionMatch && matchesOtherFilters) ? 'block' : 'none';
+    });
+
+    // Update region dropdown with counts
+    updateRegionDropdown(regionCounts, regionFilter);
+}
+
+function updateRegionDropdown(counts, currentValue) {
+    const select = document.getElementById('region-filter');
+    const options = select.querySelectorAll('option');
+
+    options.forEach(option => {
+        if (option.value === 'all') {
+            const total = Object.values(counts).reduce((a, b) => a + b, 0);
+            option.textContent = `All Regions (${total})`;
+        } else {
+            const count = counts[option.value] || 0;
+            const city = option.value;
+            option.textContent = `${city} (${count})`;
+            // Hide options with 0 count, unless currently selected
+            option.style.display = (count > 0 || option.value === currentValue) ? '' : 'none';
+        }
     });
 }
 
 function sortProperties() {
     const sortBy = document.getElementById('sort-filter').value;
     const grid = document.getElementById('property-grid');
+    if (!grid) return;
     const cards = Array.from(grid.querySelectorAll('.property-card'));
 
     cards.sort((a, b) => {
@@ -251,5 +298,10 @@ function sortProperties() {
 
     cards.forEach(card => grid.appendChild(card));
 }
+
+// Initialize counts on page load
+document.addEventListener('DOMContentLoaded', function() {
+    filterProperties();
+});
 </script>
 {% endblock %}

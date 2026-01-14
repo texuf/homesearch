@@ -79,12 +79,23 @@ def create_app() -> FastAPI:
         properties = await get_all_properties()
         stats = calculate_stats(properties)
 
+        # Get unique regions (cities/metros) with counts, sorted by count descending
+        region_counts = {}
+        for p in properties:
+            city = p.get("city", "")
+            if city:
+                region_counts[city] = region_counts.get(city, 0) + 1
+
+        # Sort by count descending, then alphabetically
+        regions = sorted(region_counts.items(), key=lambda x: (-x[1], x[0]))
+
         return templates.TemplateResponse(
             "index.html",
             {
                 "request": request,
                 "properties": properties,
                 "stats": stats,
+                "regions": regions,  # List of (city, count) tuples
             },
         )
 
