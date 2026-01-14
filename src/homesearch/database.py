@@ -470,6 +470,9 @@ class Database:
                 "found": result.found,
                 "distance": result.distance_miles,
                 "name": result.nearest.name if result.nearest else None,
+                "address": result.nearest.address if result.nearest else None,
+                "latitude": result.nearest.latitude if result.nearest else None,
+                "longitude": result.nearest.longitude if result.nearest else None,
                 "rating": result.nearest.rating if result.nearest else None,
                 "rating_source": result.nearest.rating_source if result.nearest else None,
             }
@@ -720,6 +723,9 @@ class Database:
                 "found": result.found,
                 "distance": result.distance_miles,
                 "name": result.nearest.name if result.nearest else None,
+                "address": result.nearest.address if result.nearest else None,
+                "latitude": result.nearest.latitude if result.nearest else None,
+                "longitude": result.nearest.longitude if result.nearest else None,
                 "rating": result.nearest.rating if result.nearest else None,
                 "rating_source": result.nearest.rating_source if result.nearest else None,
             }

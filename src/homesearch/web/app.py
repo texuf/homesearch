@@ -296,6 +296,9 @@ def extract_school_ratings(amenity_details: dict) -> dict:
                 "rating": details["rating"],
                 "name": details.get("name", "Unknown"),
                 "distance": details.get("distance"),
+                "latitude": details.get("latitude"),
+                "longitude": details.get("longitude"),
+                "address": details.get("address"),
             }
     return ratings
 

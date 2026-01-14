@@ -241,6 +241,22 @@
         color: var(--gray-500);
     }
 
+    .amenity-link {
+        color: var(--primary);
+        text-decoration: none;
+        font-weight: 500;
+    }
+
+    .amenity-link:hover {
+        text-decoration: underline;
+        color: var(--primary-dark);
+    }
+
+    .amenity-address {
+        color: var(--gray-400);
+        font-size: 0.7rem;
+    }
+
     .amenity-rating {
         padding: 0.25rem 0.5rem;
         border-radius: 4px;
@@ -505,8 +521,15 @@
                 <div class="amenity-name">{{ amenity_name|replace('_', ' ')|title }}</div>
                 <div class="amenity-meta">
                     {% if details.found %}
-                    {% if details.name %}{{ details.name }}{% endif %}
+                    {% if details.name %}
+                    {% if details.latitude and details.longitude %}
+                    <a href="https://www.google.com/maps/search/?api=1&query={{ details.latitude }},{{ details.longitude }}" target="_blank" class="amenity-link">{{ details.name }}</a>
+                    {% else %}
+                    <a href="https://www.google.com/search?q={{ details.name|urlencode }}+{{ property.city|urlencode }}+{{ property.state|urlencode }}" target="_blank" class="amenity-link">{{ details.name }}</a>
+                    {% endif %}
+                    {% endif %}
                     {% if details.distance %} • {{ "%.1f"|format(details.distance) }} mi{% endif %}
+                    {% if details.address %}<br><span class="amenity-address">{{ details.address }}</span>{% endif %}
                     {% else %}
                     Not found within range
                     {% endif %}
@@ -536,8 +559,13 @@
             <div class="amenity-info">
                 <div class="amenity-name">{{ school_type }}</div>
                 <div class="amenity-meta">
-                    {{ info.name }}
+                    {% if info.latitude and info.longitude %}
+                    <a href="https://www.google.com/maps/search/?api=1&query={{ info.latitude }},{{ info.longitude }}" target="_blank" class="amenity-link">{{ info.name }}</a>
+                    {% else %}
+                    <a href="https://www.google.com/search?q={{ info.name|urlencode }}+{{ property.city|urlencode }}+{{ property.state|urlencode }}" target="_blank" class="amenity-link">{{ info.name }}</a>
+                    {% endif %}
                     {% if info.distance %} • {{ "%.1f"|format(info.distance) }} mi{% endif %}
+                    {% if info.address %}<br><span class="amenity-address">{{ info.address }}</span>{% endif %}
                 </div>
             </div>
             <span class="amenity-rating {% if info.rating >= 4 %}high{% elif info.rating >= 3 %}medium{% else %}low{% endif %}">
