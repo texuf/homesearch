@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -79,6 +79,9 @@ def create_app() -> FastAPI:
         properties = await get_all_properties()
         stats = calculate_stats(properties)
 
+        # Get favorite IDs
+        favorite_ids = await db.get_favorite_ids() if db else set()
+
         # Get unique regions (cities/metros) with counts, sorted by count descending
         region_counts = {}
         for p in properties:
@@ -86,8 +89,8 @@ def create_app() -> FastAPI:
             if city:
                 region_counts[city] = region_counts.get(city, 0) + 1
 
-        # Sort by count descending, then alphabetically
-        regions = sorted(region_counts.items(), key=lambda x: (-x[1], x[0]))
+        # Sort alphabetically
+        regions = sorted(region_counts.items(), key=lambda x: x[0])
 
         return templates.TemplateResponse(
             "index.html",
@@ -96,6 +99,7 @@ def create_app() -> FastAPI:
                 "properties": properties,
                 "stats": stats,
                 "regions": regions,  # List of (city, count) tuples
+                "favorite_ids": favorite_ids,
             },
         )
 
@@ -110,13 +114,33 @@ def create_app() -> FastAPI:
                 status_code=404,
             )
 
+        # Check if favorited
+        is_favorited = await db.is_favorited(property_id) if db else False
+
         return templates.TemplateResponse(
             "property_detail.html",
             {
                 "request": request,
                 "property": prop,
+                "is_favorited": is_favorited,
             },
         )
+
+    @app.post("/api/favorites/{property_id}")
+    async def add_favorite(property_id: int):
+        """Add a property to favorites."""
+        if not db:
+            return JSONResponse({"error": "Database not connected"}, status_code=500)
+        success = await db.add_favorite(property_id)
+        return {"success": success, "favorited": True}
+
+    @app.delete("/api/favorites/{property_id}")
+    async def remove_favorite(property_id: int):
+        """Remove a property from favorites."""
+        if not db:
+            return JSONResponse({"error": "Database not connected"}, status_code=500)
+        success = await db.remove_favorite(property_id)
+        return {"success": success, "favorited": False}
 
     @app.get("/api/properties")
     async def api_properties():

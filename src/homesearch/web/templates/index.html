@@ -73,6 +73,13 @@
         </select>
     </div>
     <div class="filter-group">
+        <label for="favorite-filter">Favorites:</label>
+        <select id="favorite-filter" onchange="filterProperties()">
+            <option value="all">All</option>
+            <option value="yes">Favorites Only</option>
+        </select>
+    </div>
+    <div class="filter-group">
         <label for="sort-filter">Sort by:</label>
         <select id="sort-filter" onchange="sortProperties()">
             <option value="amenity-desc">Amenity Score: High to Low</option>
@@ -89,11 +96,12 @@
 {% if properties %}
 <div class="property-grid" id="property-grid">
     {% for prop in properties %}
-    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies is sameas false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %}"
+    <div class="property-card {% if prop.has_pool %}has-pool{% endif %} {% if prop.status == 'sold' %}sold{% endif %} {% if prop.qualifies is sameas false %}not-qualified{% endif %} {% if not prop.checked %}unchecked{% endif %} {% if prop.id in favorite_ids %}favorited{% endif %}"
          data-city="{{ prop.city }}"
          data-status="{{ prop.status or 'active' }}"
          data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
          data-qualifies="{% if prop.qualifies is sameas true %}yes{% elif prop.qualifies is sameas false %}no{% else %}unchecked{% endif %}"
+         data-favorite="{{ 'yes' if prop.id in favorite_ids else 'no' }}"
          data-date="{{ prop.first_seen_at }}"
          data-price="{{ prop.price or 0 }}"
          data-amenity="{{ prop.amenity_percentage or 0 }}"
@@ -108,6 +116,9 @@
         <div class="property-content">
             <!-- Badges -->
             <div class="property-badges">
+                {% if prop.id in favorite_ids %}
+                <span class="badge badge-favorite">&#9829;</span>
+                {% endif %}
                 {% if prop.qualifies is sameas true %}
                 <span class="badge badge-qualified">QUALIFIED</span>
                 {% elif prop.qualifies is sameas false %}
@@ -217,6 +228,7 @@ function filterProperties() {
     const qualifyFilter = document.getElementById('qualify-filter').value;
     const statusFilter = document.getElementById('status-filter').value;
     const poolFilter = document.getElementById('pool-filter').value;
+    const favoriteFilter = document.getElementById('favorite-filter').value;
     const cards = document.querySelectorAll('.property-card');
 
     if (cards.length === 0) return;
@@ -229,6 +241,7 @@ function filterProperties() {
         const qualifies = card.dataset.qualifies;
         const status = card.dataset.status;
         const pool = card.dataset.pool;
+        const favorite = card.dataset.favorite;
 
         let qualifyMatch = qualifyFilter === 'all';
         if (qualifyFilter === 'yes') qualifyMatch = qualifies === 'yes';
@@ -237,9 +250,10 @@ function filterProperties() {
 
         const statusMatch = statusFilter === 'all' || status === statusFilter;
         const poolMatch = poolFilter === 'all' || pool === poolFilter;
+        const favoriteMatch = favoriteFilter === 'all' || favorite === favoriteFilter;
 
         // Check if matches non-region filters (for updating region counts)
-        const matchesOtherFilters = qualifyMatch && statusMatch && poolMatch;
+        const matchesOtherFilters = qualifyMatch && statusMatch && poolMatch && favoriteMatch;
         if (matchesOtherFilters && city) {
             regionCounts[city] = (regionCounts[city] || 0) + 1;
         }

@@ -336,6 +336,28 @@
     .btn-secondary:hover {
         background: var(--gray-300);
     }
+
+    .btn-favorite {
+        background: white;
+        border: 2px solid var(--gray-300);
+        color: var(--gray-600);
+        cursor: pointer;
+    }
+
+    .btn-favorite:hover {
+        border-color: #ef4444;
+        color: #ef4444;
+    }
+
+    .btn-favorite.active {
+        background: #fef2f2;
+        border-color: #ef4444;
+        color: #ef4444;
+    }
+
+    .btn-favorite .heart {
+        font-size: 1.1rem;
+    }
 </style>
 {% endblock %}
 
@@ -439,6 +461,13 @@
             <a href="https://www.google.com/maps/search/?api=1&query={{ property.latitude }},{{ property.longitude }}" target="_blank" class="btn btn-secondary">
                 View on Map
             </a>
+            <button class="btn btn-favorite {% if is_favorited %}active{% endif %}"
+                    id="favorite-btn"
+                    data-property-id="{{ property.id }}"
+                    onclick="toggleFavorite()">
+                <span class="heart">{% if is_favorited %}&#9829;{% else %}&#9825;{% endif %}</span>
+                <span class="label">{% if is_favorited %}Favorited{% else %}Favorite{% endif %}</span>
+            </button>
         </div>
     </div>
 </div>
@@ -576,4 +605,33 @@
     </div>
 </div>
 {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function toggleFavorite() {
+    const btn = document.getElementById('favorite-btn');
+    const propertyId = btn.dataset.propertyId;
+    const isCurrentlyFavorited = btn.classList.contains('active');
+
+    const method = isCurrentlyFavorited ? 'DELETE' : 'POST';
+
+    try {
+        const response = await fetch(`/api/favorites/${propertyId}`, { method });
+        const data = await response.json();
+
+        if (data.favorited) {
+            btn.classList.add('active');
+            btn.querySelector('.heart').innerHTML = '&#9829;';
+            btn.querySelector('.label').textContent = 'Favorited';
+        } else {
+            btn.classList.remove('active');
+            btn.querySelector('.heart').innerHTML = '&#9825;';
+            btn.querySelector('.label').textContent = 'Favorite';
+        }
+    } catch (error) {
+        console.error('Failed to toggle favorite:', error);
+    }
+}
+</script>
 {% endblock %}

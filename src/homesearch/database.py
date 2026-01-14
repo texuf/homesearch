@@ -115,6 +115,16 @@ CREATE TABLE IF NOT EXISTS google_usage (
     usage_date DATE NOT NULL UNIQUE,
     request_count INTEGER DEFAULT 0
 );
+
+-- Track user favorites
+CREATE TABLE IF NOT EXISTS favorites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    property_id INTEGER NOT NULL REFERENCES properties(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(property_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_favorites_property ON favorites(property_id);
 """
 
 
@@ -796,3 +806,39 @@ class Database:
         ) as cursor:
             row = await cursor.fetchone()
             return row["id"]
+
+    # Favorites methods
+    async def add_favorite(self, property_id: int) -> bool:
+        """Add a property to favorites. Returns True if added, False if already exists."""
+        try:
+            await self.conn.execute(
+                "INSERT INTO favorites (property_id) VALUES (?)",
+                (property_id,),
+            )
+            await self.conn.commit()
+            return True
+        except Exception:
+            return False
+
+    async def remove_favorite(self, property_id: int) -> bool:
+        """Remove a property from favorites. Returns True if removed."""
+        cursor = await self.conn.execute(
+            "DELETE FROM favorites WHERE property_id = ?",
+            (property_id,),
+        )
+        await self.conn.commit()
+        return cursor.rowcount > 0
+
+    async def is_favorited(self, property_id: int) -> bool:
+        """Check if a property is favorited."""
+        async with self.conn.execute(
+            "SELECT 1 FROM favorites WHERE property_id = ?",
+            (property_id,),
+        ) as cursor:
+            return await cursor.fetchone() is not None
+
+    async def get_favorite_ids(self) -> set[int]:
+        """Get all favorited property IDs."""
+        async with self.conn.execute("SELECT property_id FROM favorites") as cursor:
+            rows = await cursor.fetchall()
+            return {row["property_id"] for row in rows}
