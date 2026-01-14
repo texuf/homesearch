@@ -3,7 +3,12 @@
 import logging
 from typing import Optional
 
-from homesearch.api.base_client import BaseAPIClient, TokenBucketRateLimiter
+from homesearch.api.base_client import (
+    BaseAPIClient,
+    CircuitBreaker,
+    RateLimitError,
+    TokenBucketRateLimiter,
+)
 from homesearch.models import Amenity, AmenityType, AMENITY_SEARCH_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -15,6 +20,8 @@ class YelpClient(BaseAPIClient):
 
     Free tier: 5,000 API calls per day.
     Requires API key from https://www.yelp.com/developers
+
+    Uses a circuit breaker to stop calling when rate limited.
     """
 
     BASE_URL = "https://api.yelp.com/v3"
@@ -22,6 +29,12 @@ class YelpClient(BaseAPIClient):
     def __init__(self, api_key: str, rate_limiter: TokenBucketRateLimiter):
         super().__init__(self.BASE_URL, rate_limiter)
         self.api_key = api_key
+        # Circuit breaker: after 3 rate limit errors, wait 120 seconds
+        self.circuit_breaker = CircuitBreaker(
+            name="Yelp",
+            failure_threshold=3,
+            recovery_timeout=120.0,
+        )
 
     def _get_headers(self) -> dict:
         """Get headers with authorization."""
@@ -46,6 +59,11 @@ class YelpClient(BaseAPIClient):
         Returns:
             List of Amenity objects
         """
+        # Check circuit breaker first
+        if not await self.circuit_breaker.can_execute():
+            logger.debug(f"Yelp circuit breaker is open, skipping {amenity_type}")
+            return []
+
         config = AMENITY_SEARCH_CONFIG.get(amenity_type, {})
         categories = config.get("yelp_categories", "")
 
@@ -66,7 +84,13 @@ class YelpClient(BaseAPIClient):
             result = await self.get(
                 "businesses/search", params=params, headers=self._get_headers()
             )
+            await self.circuit_breaker.record_success()
             return self._parse_results(result, amenity_type)
+
+        except RateLimitError as e:
+            await self.circuit_breaker.record_failure()
+            logger.warning(f"Yelp rate limited for {amenity_type}: {e}")
+            return []
 
         except Exception as e:
             logger.error(f"Yelp search failed for {amenity_type}: {e}")
@@ -132,6 +156,11 @@ class YelpClient(BaseAPIClient):
         Returns:
             Raw list of business dicts from Yelp
         """
+        # Check circuit breaker first
+        if not await self.circuit_breaker.can_execute():
+            logger.debug(f"Yelp circuit breaker is open, skipping term search '{term}'")
+            return []
+
         params = {
             "latitude": lat,
             "longitude": lon,
@@ -145,7 +174,13 @@ class YelpClient(BaseAPIClient):
             result = await self.get(
                 "businesses/search", params=params, headers=self._get_headers()
             )
+            await self.circuit_breaker.record_success()
             return result.get("businesses", [])
+
+        except RateLimitError as e:
+            await self.circuit_breaker.record_failure()
+            logger.warning(f"Yelp rate limited for term search '{term}': {e}")
+            return []
 
         except Exception as e:
             logger.error(f"Yelp term search failed for '{term}': {e}")
@@ -161,10 +196,23 @@ class YelpClient(BaseAPIClient):
         Returns:
             Business details dict or None
         """
+        # Check circuit breaker first
+        if not await self.circuit_breaker.can_execute():
+            logger.debug(f"Yelp circuit breaker is open, skipping business lookup")
+            return None
+
         try:
-            return await self.get(
+            result = await self.get(
                 f"businesses/{business_id}", headers=self._get_headers()
             )
+            await self.circuit_breaker.record_success()
+            return result
+
+        except RateLimitError as e:
+            await self.circuit_breaker.record_failure()
+            logger.warning(f"Yelp rate limited for business {business_id}: {e}")
+            return None
+
         except Exception as e:
             logger.error(f"Failed to get business {business_id}: {e}")
             return None

@@ -352,9 +352,6 @@ class RedfinClient:
             if '"listingStatus":"Sold"' in html or 'data-rf-test-id="status-sold"' in html:
                 result["status"] = "sold"
 
-                # Try to extract sale price from JSON in page
-                import re
-
                 # Look for sold price pattern
                 sale_price_match = re.search(r'"soldPrice":\s*(\d+)', html)
                 if sale_price_match:

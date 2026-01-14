@@ -3,7 +3,7 @@
 import logging
 from typing import Optional
 
-from homesearch.api.base_client import BaseAPIClient, TokenBucketRateLimiter
+from homesearch.api.base_client import BaseAPIClient, CircuitBreaker, TokenBucketRateLimiter
 from homesearch.models import Amenity, AmenityType, AMENITY_SEARCH_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -15,6 +15,8 @@ class OverpassClient(BaseAPIClient):
 
     Overpass allows querying OSM data using the Overpass QL language.
     It's free to use but has rate limits - be respectful.
+
+    Uses a circuit breaker to handle timeouts gracefully.
     """
 
     # Public Overpass API endpoint
@@ -22,6 +24,12 @@ class OverpassClient(BaseAPIClient):
 
     def __init__(self, rate_limiter: TokenBucketRateLimiter):
         super().__init__(self.BASE_URL, rate_limiter, timeout=60.0)
+        # Circuit breaker: after 3 failures (timeouts), wait 5 minutes
+        self.circuit_breaker = CircuitBreaker(
+            name="Overpass",
+            failure_threshold=3,
+            recovery_timeout=300.0,  # 5 minutes
+        )
 
     async def search_amenities(
         self,
@@ -42,6 +50,11 @@ class OverpassClient(BaseAPIClient):
         Returns:
             List of Amenity objects
         """
+        # Check circuit breaker first
+        if not await self.circuit_breaker.can_execute():
+            logger.debug(f"Overpass circuit breaker is open, skipping {amenity_type}")
+            return []
+
         config = AMENITY_SEARCH_CONFIG.get(amenity_type, {})
         osm_tags = config.get("osm_tags", [])
         name_filter = config.get("osm_name_filter")
@@ -62,9 +75,23 @@ class OverpassClient(BaseAPIClient):
 
                 result = json.loads(result)
 
-            return self._parse_results(result, amenity_type)
+            amenities = self._parse_results(result, amenity_type)
+            await self.circuit_breaker.record_success()
+
+            # Log summary of what Overpass found
+            if amenities:
+                logger.info(f"Overpass found {len(amenities)} {amenity_type.value}")
+            else:
+                elements_count = len(result.get("elements", []))
+                if elements_count > 0:
+                    logger.debug(f"Overpass returned {elements_count} elements for {amenity_type}, but none matched filters")
+                else:
+                    logger.debug(f"Overpass returned no results for {amenity_type}")
+
+            return amenities
 
         except Exception as e:
+            await self.circuit_breaker.record_failure()
             logger.error(f"Overpass query failed for {amenity_type}: {e}")
             return []
 
@@ -167,6 +194,11 @@ out center;
 
         This combines all searches into one API call for efficiency.
         """
+        # Check circuit breaker first
+        if not await self.circuit_breaker.can_execute():
+            logger.debug("Overpass circuit breaker is open, skipping combined query")
+            return {}
+
         # Build a combined query for all amenity types
         all_queries = []
 
@@ -196,9 +228,17 @@ out center;
 
                 result = json.loads(result)
 
-            return self._categorize_results(result)
+            results = self._categorize_results(result)
+            await self.circuit_breaker.record_success()
+
+            # Log summary
+            total_found = sum(len(v) for v in results.values())
+            logger.info(f"Overpass combined query found {total_found} total amenities")
+
+            return results
 
         except Exception as e:
+            await self.circuit_breaker.record_failure()
             logger.error(f"Overpass combined query failed: {e}")
             return {}
 

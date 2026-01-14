@@ -1,4 +1,4 @@
-"""Base API client with rate limiting and retry logic."""
+"""Base API client with rate limiting, retry logic, and circuit breaker."""
 
 import asyncio
 import logging
@@ -20,6 +20,96 @@ class RateLimitError(Exception):
     """Raised when rate limit is exceeded."""
 
     pass
+
+
+class CircuitBreaker:
+    """
+    Circuit breaker to stop calling an API when it's failing.
+
+    States:
+    - CLOSED: Normal operation, requests go through
+    - OPEN: API is failing, reject all requests immediately
+    - HALF_OPEN: Testing if API is back, allow one request
+
+    Transitions:
+    - CLOSED -> OPEN: After failure_threshold consecutive failures
+    - OPEN -> HALF_OPEN: After recovery_timeout seconds
+    - HALF_OPEN -> CLOSED: On success
+    - HALF_OPEN -> OPEN: On failure
+    """
+
+    CLOSED = "closed"
+    OPEN = "open"
+    HALF_OPEN = "half_open"
+
+    def __init__(
+        self,
+        name: str,
+        failure_threshold: int = 3,
+        recovery_timeout: float = 60.0,
+    ):
+        """
+        Initialize the circuit breaker.
+
+        Args:
+            name: Name for logging
+            failure_threshold: Number of consecutive failures before opening
+            recovery_timeout: Seconds to wait before trying again
+        """
+        self.name = name
+        self.failure_threshold = failure_threshold
+        self.recovery_timeout = recovery_timeout
+        self.state = self.CLOSED
+        self.failure_count = 0
+        self.last_failure_time: Optional[float] = None
+        self._lock = asyncio.Lock()
+
+    async def can_execute(self) -> bool:
+        """Check if a request should be allowed."""
+        async with self._lock:
+            if self.state == self.CLOSED:
+                return True
+
+            if self.state == self.OPEN:
+                # Check if we should transition to half-open
+                if self.last_failure_time and \
+                   time.monotonic() - self.last_failure_time >= self.recovery_timeout:
+                    self.state = self.HALF_OPEN
+                    logger.info(f"Circuit breaker {self.name}: OPEN -> HALF_OPEN (trying recovery)")
+                    return True
+                return False
+
+            # HALF_OPEN: allow one request to test
+            return True
+
+    async def record_success(self) -> None:
+        """Record a successful request."""
+        async with self._lock:
+            if self.state == self.HALF_OPEN:
+                logger.info(f"Circuit breaker {self.name}: HALF_OPEN -> CLOSED (recovered)")
+            self.failure_count = 0
+            self.state = self.CLOSED
+
+    async def record_failure(self) -> None:
+        """Record a failed request."""
+        async with self._lock:
+            self.failure_count += 1
+            self.last_failure_time = time.monotonic()
+
+            if self.state == self.HALF_OPEN:
+                self.state = self.OPEN
+                logger.warning(f"Circuit breaker {self.name}: HALF_OPEN -> OPEN (still failing)")
+            elif self.failure_count >= self.failure_threshold:
+                if self.state != self.OPEN:
+                    self.state = self.OPEN
+                    logger.warning(
+                        f"Circuit breaker {self.name}: CLOSED -> OPEN "
+                        f"(after {self.failure_count} failures, pausing for {self.recovery_timeout}s)"
+                    )
+
+    def is_open(self) -> bool:
+        """Check if the circuit is open (rejecting requests)."""
+        return self.state == self.OPEN
 
 
 class TokenBucketRateLimiter:

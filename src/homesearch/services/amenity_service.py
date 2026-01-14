@@ -123,13 +123,21 @@ class AmenityService:
         results = await asyncio.gather(osm_task, yelp_task, return_exceptions=True)
 
         all_amenities: list[Amenity] = []
+        source_counts = {"OSM": 0, "Yelp": 0}
 
         for i, result in enumerate(results):
             source = "OSM" if i == 0 else "Yelp"
             if isinstance(result, Exception):
                 logger.warning(f"{source} search failed for {amenity_type}: {result}")
             elif isinstance(result, list):
+                source_counts[source] = len(result)
                 all_amenities.extend(result)
+
+        # Log what each source returned
+        if source_counts["OSM"] > 0 or source_counts["Yelp"] > 0:
+            logger.debug(
+                f"{amenity_type.value}: OSM={source_counts['OSM']}, Yelp={source_counts['Yelp']}"
+            )
 
         # Deduplicate by proximity
         all_amenities = self._deduplicate(all_amenities)
@@ -137,7 +145,7 @@ class AmenityService:
         # If we found results, return them
         if all_amenities:
             logger.debug(
-                f"Found {len(all_amenities)} {amenity_type.value} from OSM/Yelp"
+                f"Found {len(all_amenities)} {amenity_type.value} from OSM/Yelp (after dedup)"
             )
             return all_amenities
 
@@ -304,7 +312,22 @@ class AmenityService:
 
         results = await asyncio.gather(*tasks)
 
-        return {
+        result_dict = {
             amenity_type: result
             for amenity_type, result in zip(AmenityType, results)
         }
+
+        # Log summary
+        found_count = sum(1 for r in result_dict.values() if r.found)
+        sources = {}
+        for r in result_dict.values():
+            if r.found and r.nearest:
+                source = r.nearest.source
+                sources[source] = sources.get(source, 0) + 1
+
+        source_summary = ", ".join(f"{k}={v}" for k, v in sorted(sources.items()))
+        logger.info(
+            f"Amenity search complete: {found_count}/9 found ({source_summary or 'none'})"
+        )
+
+        return result_dict
