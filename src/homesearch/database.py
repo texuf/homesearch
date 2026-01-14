@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS properties (
     amenity_details_json TEXT,
     -- Track whether property has been fully checked (to avoid re-checking)
     amenity_checked BOOLEAN DEFAULT FALSE,
-    amenity_check_date TIMESTAMP
+    amenity_check_date TIMESTAMP,
+    -- Track when property status was last checked (for sale detection)
+    last_status_check TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_properties_listing_id ON properties(listing_id);
@@ -165,6 +167,15 @@ class Database:
             )
             await self._connection.commit()
             logger.info("Added amenity_check_date column to properties table")
+        except Exception:
+            pass  # Column already exists
+
+        try:
+            await self._connection.execute(
+                "ALTER TABLE properties ADD COLUMN last_status_check TIMESTAMP"
+            )
+            await self._connection.commit()
+            logger.info("Added last_status_check column to properties table")
         except Exception:
             pass  # Column already exists
 
@@ -643,6 +654,8 @@ class Database:
         - Haven't been notified as sold yet
         - Are not already marked as sold (those are handled by get_sold_properties_to_notify)
         - Are not off-market
+        - Haven't been checked today (at most once per day)
+        - Are at least 24 hours old (don't check brand new listings)
         """
         async with self.conn.execute(
             """
@@ -653,6 +666,8 @@ class Database:
             FROM properties
             WHERE sale_notified = FALSE
             AND status NOT IN ('sold', 'off_market')
+            AND (last_status_check IS NULL OR date(last_status_check) < date('now'))
+            AND first_seen_at < datetime('now', '-24 hours')
             ORDER BY first_seen_at DESC
             """
         ) as cursor:
@@ -709,6 +724,14 @@ class Database:
         await self.conn.execute(
             "UPDATE properties SET sale_notified = TRUE WHERE id = ?",
             (property_id,),
+        )
+        await self.conn.commit()
+
+    async def update_status_check(self, property_id: int) -> None:
+        """Record that we checked the status of a property."""
+        await self.conn.execute(
+            "UPDATE properties SET last_status_check = ? WHERE id = ?",
+            (datetime.now().isoformat(), property_id),
         )
         await self.conn.commit()
 

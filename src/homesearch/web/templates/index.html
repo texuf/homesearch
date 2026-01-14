@@ -37,58 +37,110 @@
 
 <!-- Filters -->
 <div class="filters">
-    <div class="filter-group">
-        <label for="region-filter">Region:</label>
-        <select id="region-filter" onchange="filterProperties()">
-            <option value="all">All Regions</option>
-            {% for city, count in regions %}
-            <option value="{{ city }}">{{ city }} ({{ count }})</option>
-            {% endfor %}
-        </select>
+    <!-- Row 1: Location & Property Specs -->
+    <div class="filter-row">
+        <div class="filter-group">
+            <label for="region-filter">Region:</label>
+            <select id="region-filter" onchange="filterProperties()">
+                <option value="all">All Regions</option>
+                {% for city, count in regions %}
+                <option value="{{ city }}">{{ city }} ({{ count }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>Price:</label>
+            <div class="input-pair">
+                <input type="number" id="price-min" placeholder="Min" oninput="filterProperties()">
+                <span class="input-sep">-</span>
+                <input type="number" id="price-max" placeholder="Max" oninput="filterProperties()">
+            </div>
+        </div>
+        <div class="filter-group">
+            <label for="beds-filter">Beds:</label>
+            <select id="beds-filter" onchange="filterProperties()">
+                <option value="any">Any</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+                <option value="5">5+</option>
+                <option value="6">6+</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="baths-filter">Baths:</label>
+            <select id="baths-filter" onchange="filterProperties()">
+                <option value="any">Any</option>
+                <option value="2">2+</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="sqft-min">Sq Ft:</label>
+            <input type="number" id="sqft-min" placeholder="Min sqft" oninput="filterProperties()">
+        </div>
     </div>
-    <div class="filter-group">
-        <label for="qualify-filter">Qualification:</label>
-        <select id="qualify-filter" onchange="filterProperties()">
-            <option value="all">All</option>
-            <option value="yes">Qualified</option>
-            <option value="no">Not Qualified</option>
-            <option value="unchecked">Not Checked</option>
-        </select>
-    </div>
-    <div class="filter-group">
-        <label for="status-filter">Status:</label>
-        <select id="status-filter" onchange="filterProperties()">
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-            <option value="sold">Sold</option>
-        </select>
-    </div>
-    <div class="filter-group">
-        <label for="pool-filter">Pool:</label>
-        <select id="pool-filter" onchange="filterProperties()">
-            <option value="all">All</option>
-            <option value="yes">Has Pool</option>
-            <option value="no">No Pool</option>
-        </select>
-    </div>
-    <div class="filter-group">
-        <label for="favorite-filter">Favorites:</label>
-        <select id="favorite-filter" onchange="filterProperties()">
-            <option value="all">All</option>
-            <option value="yes">Favorites Only</option>
-        </select>
-    </div>
-    <div class="filter-group">
-        <label for="sort-filter">Sort by:</label>
-        <select id="sort-filter" onchange="sortProperties()">
-            <option value="amenity-desc">Amenity Score: High to Low</option>
-            <option value="date-desc">Newest First</option>
-            <option value="date-asc">Oldest First</option>
-            <option value="price-desc">Price: High to Low</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="dom-desc">Days on Market: Most</option>
-        </select>
+
+    <!-- Row 2: Status & Amenities -->
+    <div class="filter-row">
+        <div class="filter-group">
+            <label for="status-filter">Status:</label>
+            <select id="status-filter" onchange="filterProperties()">
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="pending">Pending</option>
+                <option value="sold">Sold</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="pool-filter">Pool:</label>
+            <select id="pool-filter" onchange="filterProperties()">
+                <option value="all">All</option>
+                <option value="yes">Has Pool</option>
+                <option value="no">No Pool</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="amenities-filter">Amenities:</label>
+            <select id="amenities-filter" onchange="filterProperties()">
+                <option value="any">Any</option>
+                <option value="9">9 (all)</option>
+                <option value="8">8+</option>
+                <option value="7">7+</option>
+                <option value="6">6+</option>
+                <option value="5">5+</option>
+                <option value="4">4+</option>
+                <option value="3">3+</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="dom-filter">Days on Market:</label>
+            <select id="dom-filter" onchange="filterProperties()">
+                <option value="any">Any</option>
+                <option value="30">&lt; 30 days</option>
+                <option value="60">&lt; 60 days</option>
+                <option value="90">&lt; 90 days</option>
+                <option value="90+">90+ days</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="favorite-filter">Favorites:</label>
+            <select id="favorite-filter" onchange="filterProperties()">
+                <option value="all">All</option>
+                <option value="yes">Favorites Only</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="sort-filter">Sort:</label>
+            <select id="sort-filter" onchange="sortProperties()">
+                <option value="amenity-desc">Amenity Score</option>
+                <option value="date-desc">Newest</option>
+                <option value="date-asc">Oldest</option>
+                <option value="price-desc">Price High</option>
+                <option value="price-asc">Price Low</option>
+                <option value="dom-desc">Days on Market</option>
+            </select>
+        </div>
     </div>
 </div>
 
@@ -100,10 +152,13 @@
          data-city="{{ prop.city }}"
          data-status="{{ prop.status or 'active' }}"
          data-pool="{{ 'yes' if prop.has_pool else 'no' }}"
-         data-qualifies="{% if prop.qualifies is sameas true %}yes{% elif prop.qualifies is sameas false %}no{% else %}unchecked{% endif %}"
          data-favorite="{{ 'yes' if prop.id in favorite_ids else 'no' }}"
          data-date="{{ prop.first_seen_at }}"
          data-price="{{ prop.price or 0 }}"
+         data-bedrooms="{{ prop.bedrooms or 0 }}"
+         data-bathrooms="{{ prop.bathrooms or 0 }}"
+         data-sqft="{{ prop.sqft or 0 }}"
+         data-amenities-found="{{ prop.amenities_found or 0 }}"
          data-amenity="{{ prop.amenity_percentage or 0 }}"
          data-dom="{{ prop.days_on_market or 0 }}">
 
@@ -224,36 +279,59 @@
 {% block extra_js %}
 <script>
 function filterProperties() {
+    // Get all filter values
     const regionFilter = document.getElementById('region-filter').value;
-    const qualifyFilter = document.getElementById('qualify-filter').value;
+    const priceMin = parseInt(document.getElementById('price-min').value) || 0;
+    const priceMax = parseInt(document.getElementById('price-max').value) || Infinity;
+    const bedsFilter = document.getElementById('beds-filter').value;
+    const bathsFilter = document.getElementById('baths-filter').value;
+    const sqftMin = parseInt(document.getElementById('sqft-min').value) || 0;
     const statusFilter = document.getElementById('status-filter').value;
     const poolFilter = document.getElementById('pool-filter').value;
+    const amenitiesFilter = document.getElementById('amenities-filter').value;
+    const domFilter = document.getElementById('dom-filter').value;
     const favoriteFilter = document.getElementById('favorite-filter').value;
-    const cards = document.querySelectorAll('.property-card');
 
+    const cards = document.querySelectorAll('.property-card');
     if (cards.length === 0) return;
 
     // Count matches per region (excluding region filter itself)
     const regionCounts = {};
 
     cards.forEach(card => {
+        // Get data from card
         const city = card.dataset.city;
-        const qualifies = card.dataset.qualifies;
+        const price = parseFloat(card.dataset.price) || 0;
+        const bedrooms = parseInt(card.dataset.bedrooms) || 0;
+        const bathrooms = parseFloat(card.dataset.bathrooms) || 0;
+        const sqft = parseInt(card.dataset.sqft) || 0;
         const status = card.dataset.status;
         const pool = card.dataset.pool;
+        const amenitiesFound = parseInt(card.dataset.amenitiesFound) || 0;
+        const dom = parseInt(card.dataset.dom) || 0;
         const favorite = card.dataset.favorite;
 
-        let qualifyMatch = qualifyFilter === 'all';
-        if (qualifyFilter === 'yes') qualifyMatch = qualifies === 'yes';
-        if (qualifyFilter === 'no') qualifyMatch = qualifies === 'no';
-        if (qualifyFilter === 'unchecked') qualifyMatch = qualifies === 'unchecked';
-
+        // Apply filters
+        const priceMatch = price >= priceMin && price <= priceMax;
+        const bedsMatch = bedsFilter === 'any' || bedrooms >= parseInt(bedsFilter);
+        const bathsMatch = bathsFilter === 'any' || bathrooms >= parseFloat(bathsFilter);
+        const sqftMatch = sqftMin === 0 || sqft >= sqftMin;
         const statusMatch = statusFilter === 'all' || status === statusFilter;
         const poolMatch = poolFilter === 'all' || pool === poolFilter;
+        const amenitiesMatch = amenitiesFilter === 'any' || amenitiesFound >= parseInt(amenitiesFilter);
         const favoriteMatch = favoriteFilter === 'all' || favorite === favoriteFilter;
 
+        // Days on market filter
+        let domMatch = true;
+        if (domFilter === '30') domMatch = dom < 30;
+        else if (domFilter === '60') domMatch = dom < 60;
+        else if (domFilter === '90') domMatch = dom < 90;
+        else if (domFilter === '90+') domMatch = dom >= 90;
+
         // Check if matches non-region filters (for updating region counts)
-        const matchesOtherFilters = qualifyMatch && statusMatch && poolMatch && favoriteMatch;
+        const matchesOtherFilters = priceMatch && bedsMatch && bathsMatch && sqftMatch &&
+            statusMatch && poolMatch && amenitiesMatch && domMatch && favoriteMatch;
+
         if (matchesOtherFilters && city) {
             regionCounts[city] = (regionCounts[city] || 0) + 1;
         }

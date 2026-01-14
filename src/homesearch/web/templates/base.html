@@ -99,6 +99,12 @@
             margin-bottom: 1.5rem;
             box-shadow: 0 1px 3px rgba(0,0,0,0.1);
             display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .filter-row {
+            display: flex;
             gap: 1rem;
             flex-wrap: wrap;
             align-items: center;
@@ -113,6 +119,7 @@
         .filter-group label {
             font-size: 0.875rem;
             color: var(--gray-600);
+            white-space: nowrap;
         }
 
         .filter-group select, .filter-group input {
@@ -120,6 +127,28 @@
             border: 1px solid var(--gray-300);
             border-radius: 6px;
             font-size: 0.875rem;
+        }
+
+        .filter-group input[type="number"] {
+            width: 100px;
+        }
+
+        .filter-group input[type="number"]::placeholder {
+            color: var(--gray-400);
+        }
+
+        .input-pair {
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+
+        .input-pair input {
+            width: 90px;
+        }
+
+        .input-sep {
+            color: var(--gray-400);
         }
 
         .property-grid {

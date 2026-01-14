@@ -96,6 +96,8 @@ class SoldPropertyService:
                 sold_info = await self._check_property(prop)
                 if sold_info:
                     sold_properties.append(sold_info)
+                # Record that we checked this property (regardless of result)
+                await self.db.update_status_check(prop["id"])
             except Exception as e:
                 logger.error(f"Error checking property {prop['listing_id']}: {e}")
                 continue
