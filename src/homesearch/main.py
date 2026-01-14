@@ -173,10 +173,23 @@ class HomeSearchApp:
         except Exception as e:
             logger.exception(f"Failed to check sold properties: {e}")
 
-    async def run_daily_job(self) -> None:
-        """Execute the daily search and notification job."""
+    async def _search_single_metro_generator(self, metro_name: str):
+        """Async generator wrapper for single metro search."""
+        properties = await self.property_service.search_single_metro(metro_name)
+        for prop in properties:
+            yield prop
+
+    async def run_daily_job(self, metro_name: Optional[str] = None) -> None:
+        """Execute the daily search and notification job.
+
+        Args:
+            metro_name: If provided, only search this metro instead of all metros.
+        """
         start_time = datetime.now()
-        logger.info(f"Starting daily job at {start_time}")
+        if metro_name:
+            logger.info(f"Starting daily job for {metro_name} at {start_time}")
+        else:
+            logger.info(f"Starting daily job at {start_time}")
 
         try:
             # Clean up expired cache
@@ -186,17 +199,34 @@ class HomeSearchApp:
 
             # Search for properties
             qualified: list[PropertyQualification] = []
+            properties_seen = 0
             properties_checked = 0
+            properties_skipped = 0
 
-            async for prop in self.property_service.search_daily():
-                properties_checked += 1
+            # Use single metro or full daily search
+            if metro_name:
+                property_source = self._search_single_metro_generator(metro_name)
+            else:
+                property_source = self.property_service.search_daily()
+
+            async for prop in property_source:
+                properties_seen += 1
 
                 # Quick filter check (price/bedrooms)
                 if not self.filter_service.passes_basic_filters(prop):
                     continue
 
+                # Skip properties that have already been fully checked
+                if await self.db.is_property_checked(prop.listing_id):
+                    properties_skipped += 1
+                    continue
+
                 # Full qualification check (amenities)
+                properties_checked += 1
                 qualification = await self.filter_service.qualify_property(prop)
+
+                # Save ALL checked properties to avoid re-checking
+                await self.db.save_checked_property(prop, qualification)
 
                 if qualification.qualifies:
                     # Check if already notified today
@@ -208,9 +238,16 @@ class HomeSearchApp:
                             f"({qualification.amenities_found}/{qualification.amenities_required} amenities, "
                             f"pool={prop.has_pool})"
                         )
+                else:
+                    logger.info(
+                        f"DOES NOT QUALIFY: {prop.address}, {prop.city} - ${prop.price:,} - "
+                        f"{qualification.amenities_found}/{qualification.amenities_required} "
+                        f"({qualification.percentage:.0f}%) - {qualification.disqualification_reason}"
+                    )
 
             logger.info(
-                f"Checked {properties_checked} properties, {len(qualified)} qualify"
+                f"Seen {properties_seen}, checked {properties_checked}, "
+                f"skipped {properties_skipped} already-checked, {len(qualified)} qualify"
             )
 
             # Send notifications
@@ -327,8 +364,8 @@ def main():
     parser.add_argument(
         "--metro",
         type=str,
-        default="San Francisco",
-        help="Metro to search for --test mode",
+        default=None,
+        help="Limit search to a single metro (works with --test or --once)",
     )
     parser.add_argument(
         "--check-sold",
@@ -385,11 +422,11 @@ def main():
             await app.setup()
 
             if args.test:
-                await app.run_test(args.metro)
+                await app.run_test(args.metro or "San Francisco")
             elif args.check_sold:
                 await app.check_sold_properties()
             elif args.once:
-                await app.run_daily_job()
+                await app.run_daily_job(metro_name=args.metro)
             else:
                 # Start scheduler for continuous operation
                 scheduler = AsyncIOScheduler()

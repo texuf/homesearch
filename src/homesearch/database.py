@@ -627,7 +627,13 @@ class Database:
         await self.conn.commit()
 
     async def get_tracked_properties(self) -> list[dict]:
-        """Get all properties we're tracking that haven't been marked as sold+notified."""
+        """Get all properties we're tracking that need status checks.
+
+        Returns properties that:
+        - Haven't been notified as sold yet
+        - Are not already marked as sold (those are handled by get_sold_properties_to_notify)
+        - Are not off-market
+        """
         async with self.conn.execute(
             """
             SELECT id, listing_id, address, city, state, zip_code, latitude, longitude,
@@ -636,7 +642,7 @@ class Database:
                    amenities_found, amenities_required, amenity_percentage, amenity_details_json
             FROM properties
             WHERE sale_notified = FALSE
-            AND status != 'off_market'
+            AND status NOT IN ('sold', 'off_market')
             ORDER BY first_seen_at DESC
             """
         ) as cursor:
